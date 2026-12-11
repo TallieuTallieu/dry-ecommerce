@@ -292,15 +292,18 @@ entries, across every payment attempt, in cents:
 ```php
 $order->getPaid(); // Σ captured
 $order->getReturned(); // Σ refunded − Σ refund_reversed + Σ chargeback − Σ chargeback_reversed
-$order->getNet(); // paid − returned
-$order->getOutstanding(); // max(0, total − net)
+$order->getCredited(); // Σ credited: given back other than by a refund
+$order->getNet(); // paid − returned − credited
+$order->getBalance(); // total − net, stored: > 0 owed, < 0 to give back
+$order->getOutstanding(); // max(0, balance)
 $order->getPaymentEntries(); // the history itself, oldest first
 $order->getPaymentMethod(); // how the latest capture was paid; 'free' for €0
 $order->getPaymentCardLabel(); // the card's brand, when there is one
 ```
 
 `getTotal()` is what the order costs, frozen at placement; these are what
-actually happened to the money.
+actually happened to the money. The balance is the one a list filters on, so
+it is stored; see [Payment](payment.md#the-balance).
 
 ## The order reference
 
@@ -496,6 +499,8 @@ OrderRepository::create()->byPaymentId($mollieId)->firstOrNull(); // current att
 OrderRepository::create()->forCustomer($customer)->all();
 OrderRepository::create()->forUser($userId)->placed()->all(); // order history
 OrderRepository::create()->withPaymentStatus(PaymentStatus::Paid)->all();
+OrderRepository::create()->placed()->owing()->all(); // balance > 0
+OrderRepository::create()->placed()->toGiveBack()->all(); // balance < 0
 OrderRepository::create()->drafts()->updatedBefore($cutoff)->all(); // the reaper's
 ```
 

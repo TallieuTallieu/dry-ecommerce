@@ -64,6 +64,11 @@ it('re-places exactly the orders nobody paid for', function (
         true,
     ],
     'free and paid' => [[[EntryKind::Captured, 0]], false],
+    // A credit is no refund: the money kept is gone, but it was paid for.
+    'credited in full' => [
+        [[EntryKind::Captured, 10000], [EntryKind::Credited, 10000]],
+        false,
+    ],
 ]);
 
 it('never calls a draft re-placeable', function (): void {

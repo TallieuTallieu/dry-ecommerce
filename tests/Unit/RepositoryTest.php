@@ -126,6 +126,39 @@ it('reads an account\'s order history in one query', function (): void {
     expect($builder->getParameters())->toBe([7, 'draft']);
 });
 
+it('filters orders on their balance', function (
+    string $scope,
+    string $operator
+): void {
+    // sc-12652: still owing and to give back are one indexed comparison on
+    // the stored balance; whether only paid orders count is the caller's.
+    $repository = OrderRepository::create()->placed();
+    $repository->{$scope}();
+
+    $method = new ReflectionMethod(
+        Tnt\Dbi\Repository::class,
+        'createQueryBuilder'
+    );
+    $builder = $method->invoke($repository);
+    assert($builder instanceof Tnt\Dbi\QueryBuilder);
+
+    $builder->selectAll();
+    $builder->build();
+
+    expect($builder->getQuery())->toBe(
+        'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
+            ' WHERE `ecommerce_order`.`state` != ?' .
+            ' AND `ecommerce_order`.`balance` ' .
+            $operator .
+            ' ?' .
+            ' ORDER BY `ecommerce_order`.`created` DESC'
+    );
+    expect($builder->getParameters())->toBe(['draft', 0]);
+})->with([
+    'still owing' => ['owing', '>'],
+    'to give back' => ['toGiveBack', '<'],
+]);
+
 it('composes forUser with the other order scopes', function (): void {
     // One repository call chain for a customer-facing history page: the
     // account's orders, drafts out, newest first (init()'s sort).

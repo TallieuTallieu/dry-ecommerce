@@ -10,11 +10,12 @@ use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Payment\PaymentLedger;
 
 /**
- * The production ledger over its two writes: entries land in memory, and on
+ * The production ledger over its three writes: entries land in memory, and on
  * the order when it keeps its own ({@see KeepsPaymentEntries}). Holds the
  * table's UNIQUE (`provider`, `kind`, `reference`) too, so a duplicate write
- * fails here the way it would in MySQL. `payment_status` is kept per order
- * row, so two orders with one id are two requests on the same row.
+ * fails here the way it would in MySQL. `payment_status` and `balance` are
+ * kept per order row, so two orders with one id are two requests on the same
+ * row.
  */
 final class InMemoryPaymentLedger extends PaymentLedger
 {
@@ -32,6 +33,13 @@ final class InMemoryPaymentLedger extends PaymentLedger
      * @var array<int|string, string|null>
      */
     public array $statuses = [];
+
+    /**
+     * `balance` as the table holds it, per order row.
+     *
+     * @var array<int|string, int>
+     */
+    public array $balances = [];
 
     /**
      * @param PaymentEntry $entry
@@ -83,6 +91,18 @@ final class InMemoryPaymentLedger extends PaymentLedger
         $this->statuses[$row] = $to;
 
         return true;
+    }
+
+    /**
+     * @param Order $order
+     * @param int $balance
+     * @return void
+     */
+    protected function writeBalance(Order $order, int $balance): void
+    {
+        $this->balances[
+            $order->id ?? 'object ' . spl_object_id($order)
+        ] = $balance;
     }
 
     /**
