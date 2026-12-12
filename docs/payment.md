@@ -81,7 +81,7 @@ One table, append-only. Nothing updates or deletes an entry.
 | `order`      | The order. Empty only on an `unknown_payment` entry.                    |
 | `provider`   | `PaymentInterface::provider()`.                                         |
 | `payment_id` | The provider's id for the attempt.                                      |
-| `kind`       | One of the eight kinds below (`EntryKind`).                             |
+| `kind`       | One of the nine kinds below (`EntryKind`).                              |
 | `status`     | The reported status, on a `status_reported` entry.                      |
 | `amount`     | Cents, zero or more, on a money entry. The kind says which way it went. |
 | `reference`  | The provider's own id for a money movement.                             |
@@ -97,6 +97,7 @@ One table, append-only. Nothing updates or deletes an entry.
 | `refund_reversed`     | A refund was undone.                                                  |
 | `chargeback`          | The customer's bank took the money back.                              |
 | `chargeback_reversed` | A chargeback was undone.                                              |
+| `credited`            | Money went back other than by a refund. See [Credits](#credits).      |
 | `unknown_payment`     | A webhook named a payment id no attempt carries.                      |
 
 **An attempt** is the set of entries sharing a `payment_id`. There is no
@@ -127,12 +128,99 @@ The order answers its money from the entries. See
 ```php
 $order->getPaid(); // Σ captured
 $order->getReturned(); // Σ refunded − Σ refund_reversed + Σ chargeback − Σ chargeback_reversed
-$order->getNet(); // paid − returned
-$order->getOutstanding(); // max(0, total − net)
+$order->getCredited(); // Σ credited
+$order->getNet(); // paid − returned − credited
+$order->getBalance(); // total − net, stored; see below
+$order->getOutstanding(); // max(0, balance)
 ```
 
 To read the ledger in the admin, see [Admin](admin.md). It is off until the
 project turns it on.
+
+## The balance
+
+`ecommerce_order.balance` holds the order's frozen total less the money it
+kept, in signed cents:
+
+| Balance | Means                                                                |
+| ------- | -------------------------------------------------------------------- |
+| `> 0`   | Still owed: nothing paid yet, a refund, or a total raised after pay. |
+| `0`     | Settled.                                                             |
+| `< 0`   | To give back: the total came down after payment, or paid twice.      |
+
+It is stored, not summed, so "orders still owing" is one indexed filter
+rather than a ledger sum per row:
+
+```php
+OrderRepository::create()->placed()->owing(); // balance > 0
+OrderRepository::create()->placed()->toGiveBack(); // balance < 0
+$order->getBalance();
+$order->getOutstanding(); // max(0, balance)
+```
+
+Neither filter says anything about the status: add
+`withPaymentStatus(PaymentStatus::Paid)` for paid orders whose total rose
+since, leave it off and a pending order owes its whole total too.
+
+**`PaymentLedger` writes it.** Every write path ends in `recompute()`, which
+writes the balance before it derives the status; so does a refusal that
+leaves no attempt. It is written on its own (`UPDATE … SET balance`), never
+through `save()`, so a webhook's copy of the order cannot put back what staff
+changed meanwhile.
+
+**After changing an order's total, call `rebalance()`.** The ledger only
+writes when money moves, and a project that edits a placed order's lines
+changes the total without any:
+
+```php
+$order->total = $newTotal; // the project's own re-totalling
+$order->save();
+
+$ledger->rebalance($order); // writes balance only
+```
+
+`rebalance()` neither derives nor moves `payment_status` and dispatches
+nothing. A paid order whose total rose stays `paid` and owes the difference;
+whether that is a problem is the shop's call, not the status's. The next
+`recompute()` (a later report) derives as usual, and since the rule reads
+refunds rather than the balance, money short of a raised total never reads as
+refunded.
+
+`getBalance()` reads the column, and computes `total − net` from the entries
+while it is still `NULL`: a draft, or an order the ledger has not touched.
+The filters skip `NULL` rows. The revision that adds the column fills it for
+every existing order from its entries.
+
+## Credits
+
+A shop can give money back other than through the gateway: a discount code
+worth what the order came down by, say. That is no refund. The order was paid
+and stays paid, but the money kept is lower, and the balance must know it.
+
+```php
+$ledger->credit($order, 2000, 'coupon', $code); // €20 back as a code
+```
+
+`credit(Order $order, int $amount, string $provider, string $reference)`
+writes one `credited` entry and recomputes.
+
+- **It lowers net, not returned.** `getCredited()` counts it, `getNet()`
+  subtracts it, `getReturned()` does not, so `derive()` never reads a credit
+  as `refunded` or `partially_refunded`, and a credited order is not
+  [re-placeable](orders.md#re-placement).
+- **It settles a lowered total.** €100 paid, the total lowered to €80
+  (balance −2000), €20 credited: balance 0, still `paid`. Lowering a total
+  that a credit then matches keeps net ≥ total, so the order stays paid in
+  full.
+- **One per reference.** Unique on `(provider, kind, reference)` like any
+  movement: crediting the same reference twice writes nothing the second
+  time.
+- **A provider of its own.** The entry belongs to no payment attempt, so it
+  is filed under its reference as `payment_id`. Name a provider that is not
+  the gateway's (`coupon`, not `mollie`): a webhook looks payment ids up per
+  provider.
+- **The project still issues the code.** The ledger records that the money
+  went back; making the discount code is the project's.
 
 ## How it was paid
 
@@ -174,13 +262,13 @@ person ("Bancontact", "Kredietkaart") is the project's business.
 write. There is no setter. The rule is checked top to bottom, and the first
 row that matches decides:
 
-| Entries say                                                                        | Status                                               |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| A capture, and net ≥ the order's total                                             | `paid`                                               |
-| The current attempt captured, or there is no current attempt: paid > 0 and net ≤ 0 | `refunded`                                           |
-| ...the same, returned > 0                                                          | `partially_refunded`                                 |
-| ...the same, anything else (including no capture at all)                           | `paid` (or `pending` when nothing was ever captured) |
-| The current attempt captured nothing of its own                                    | That attempt's last reported status, else `pending`  |
+| Entries say                                                                                    | Status                                               |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| A capture, and net ≥ the order's total                                                         | `paid`                                               |
+| The current attempt captured, or there is no current attempt: paid > 0 and paid − returned ≤ 0 | `refunded`                                           |
+| ...the same, returned > 0                                                                      | `partially_refunded`                                 |
+| ...the same, anything else (including no capture at all)                                       | `paid` (or `pending` when nothing was ever captured) |
+| The current attempt captured nothing of its own                                                | That attempt's last reported status, else `pending`  |
 
 The first row covers a free order: a €0 capture keeps net 0 ≥ total 0, so the
 order is paid. The last row covers a re-placed order waiting on its new
@@ -189,6 +277,15 @@ not describe an order that is waiting to be paid again. A fully refunded order
 that is re-placed reads `pending` (or whatever its new attempt reports). Once
 it pays again it reads `paid`, not `partially_refunded`, because net covers
 the total.
+
+Which figures each row reads matters once an order is
+[credited](#credits) or its total changes after payment:
+
+| Row                  | Reads                                     | So                                                              |
+| -------------------- | ----------------------------------------- | --------------------------------------------------------------- |
+| `paid` in full       | net (paid − returned − credited) vs total | a credit matching a lowered total keeps the order paid          |
+| `refunded`/`partial` | paid and returned only                    | a credit is never a refund, however large                       |
+| never                | the stored balance                        | a total raised after payment leaves the order `paid`, and owing |
 
 The ledger dispatches the matching event **only when the derived status
 changes**:

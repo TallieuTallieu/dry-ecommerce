@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Payment;
 
 /**
- * What one payment ledger entry records. Five kinds move money, the other
+ * What one payment ledger entry records. Six kinds move money, the other
  * three record what happened around it. See docs/payment.md.
  */
 enum EntryKind: string
@@ -51,6 +51,13 @@ enum EntryKind: string
     case UnknownPayment = 'unknown_payment';
 
     /**
+     * Money given back other than by a refund — a discount code worth it,
+     * say. Lowers what the shop kept, but is not money returned: an order
+     * credited in full is still paid, not refunded.
+     */
+    case Credited = 'credited';
+
+    /**
      * Whether an entry of this kind carries an amount.
      *
      * @return bool
@@ -62,7 +69,8 @@ enum EntryKind: string
             self::Refunded,
             self::RefundReversed,
             self::Chargeback,
-            self::ChargebackReversed
+            self::ChargebackReversed,
+            self::Credited
                 => true,
             default => false,
         };
