@@ -38,6 +38,7 @@ use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\HttpRedirector;
 use Tnt\Ecommerce\Payment\NullPayment;
 use Tnt\Ecommerce\Payment\PaymentLedger;
+use Tnt\Ecommerce\Revisions\AddBalanceToOrderTable;
 use Tnt\Ecommerce\Revisions\AddBoxToAddresses;
 use Tnt\Ecommerce\Revisions\AddCartLifecycleColumns;
 use Tnt\Ecommerce\Revisions\AddFulfillmentAttributesToOrderTable;
@@ -124,6 +125,7 @@ class EcommerceServiceProvider extends ServiceProvider
                 CreateCouponRedemptionTable::class,
                 MakeDiscountCodeUnique::class,
                 AddFulfillmentReductionToOrderTable::class,
+                AddBalanceToOrderTable::class,
             ]);
 
             /** @var MigrationManager $manager */

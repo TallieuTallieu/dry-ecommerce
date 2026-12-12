@@ -46,6 +46,7 @@ use Tnt\Ecommerce\Tax\PriceConvention;
  * @property int|null $fulfillment_cost
  * @property int|null $fulfillment_reduction
  * @property int|null $tax
+ * @property int|null $balance
  * @property string|null $prices
  * @property string $state
  * @property string|null $payment_status
@@ -529,7 +530,10 @@ class Order extends Model implements OrderInterface, TotalingInterface
             return true;
         }
 
-        return $this->getPaid() > 0 && $this->getNet() <= 0;
+        // Paid less returned, not net: a credit is no refund, so an order
+        // credited down to nothing is still one somebody paid for.
+        return $this->getPaid() > 0 &&
+            $this->getPaid() - $this->getReturned() <= 0;
     }
 
     /**
@@ -651,13 +655,44 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Cents the shop kept: paid less returned.
+     * Cents given back other than by a refund ({@see EntryKind::Credited}).
+     * Not part of {@see getReturned()}: a credit lowers what the shop kept,
+     * but nobody refunded anything.
+     *
+     * @return int
+     */
+    public function getCredited(): int
+    {
+        return $this->sumOf([EntryKind::Credited->value => 1]);
+    }
+
+    /**
+     * Cents the shop kept: paid less returned and credited.
      *
      * @return int
      */
     public function getNet(): int
     {
-        return $this->getPaid() - $this->getReturned();
+        return $this->getPaid() - $this->getReturned() - $this->getCredited();
+    }
+
+    /**
+     * The frozen total less the money kept, in cents: above zero still owed,
+     * below zero to give back. Read from the column
+     * {@see \Tnt\Ecommerce\Payment\PaymentLedger} writes, so a list can
+     * filter on it; computed from the entries while the column is still
+     * empty — a draft, or a row the ledger has not touched. See
+     * docs/payment.md#the-balance.
+     *
+     * @return int
+     */
+    public function getBalance(): int
+    {
+        if ($this->balance !== null) {
+            return (int) $this->balance;
+        }
+
+        return $this->getTotal() - $this->getNet();
     }
 
     /**
@@ -667,7 +702,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     public function getOutstanding(): int
     {
-        return max(0, $this->getTotal() - $this->getNet());
+        return max(0, $this->getBalance());
     }
 
     /**
