@@ -3,6 +3,7 @@
 namespace Tnt\Ecommerce\Repository;
 
 use Tnt\Dbi\Criteria\Equals;
+use Tnt\Dbi\Criteria\GreaterThan;
 use Tnt\Dbi\Criteria\LessThan;
 use Tnt\Dbi\Criteria\NotEquals;
 use Tnt\Dbi\Criteria\OrderBy;
@@ -165,6 +166,36 @@ class OrderRepository extends Repository
                 $status instanceof PaymentStatus ? $status->value : $status
             )
         );
+
+        return $this;
+    }
+
+    /**
+     * Orders that still owe money: a balance above zero. Whether only paid
+     * orders count is the caller's to add ({@see withPaymentStatus()}) — a
+     * pending order owes its whole total too. An order whose balance the
+     * ledger never wrote holds NULL and matches neither this nor
+     * {@see toGiveBack()}. See docs/payment.md#the-balance.
+     *
+     * @return static
+     */
+    public function owing(): static
+    {
+        $this->addCriteria(new GreaterThan('balance', 0));
+
+        return $this;
+    }
+
+    /**
+     * Orders the shop owes money back to: a balance below zero, more kept
+     * than the total — it came down after payment, say, and nothing was
+     * refunded or credited for it yet.
+     *
+     * @return static
+     */
+    public function toGiveBack(): static
+    {
+        $this->addCriteria(new LessThan('balance', 0));
 
         return $this;
     }

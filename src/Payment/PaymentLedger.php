@@ -16,10 +16,10 @@ use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 
 /**
- * The one writer of the payment ledger and of `payment_status`. A gateway
- * reports; this compares the report with what is written, adds only what is
- * missing, and derives the order's status from the entries. See
- * docs/payment.md.
+ * The one writer of the payment ledger, of `payment_status` and of `balance`.
+ * A gateway reports; this compares the report with what is written, adds only
+ * what is missing, and derives the order's status and balance from the
+ * entries. See docs/payment.md.
  */
 class PaymentLedger
 {
@@ -62,6 +62,7 @@ class PaymentLedger
             // file anything under, so nothing is written to the ledger and
             // the column says failed on its own — as a refused attempt with
             // an id would read, unless the order is already paid in full.
+            $this->rebalance($order);
             $this->settle(
                 $order,
                 $this->isPaidInFull($order)
@@ -219,6 +220,61 @@ class PaymentLedger
     }
 
     /**
+     * Record money given back other than by a refund — a discount code worth
+     * the difference after an order's total came down — then recompute. A
+     * credit lowers the order's net and its balance but is never read as a
+     * refund, so it moves the status only the way less money kept would.
+     * Unique per provider and reference like any movement: crediting the
+     * same reference twice writes nothing the second time.
+     *
+     * @param Order $order
+     * @param int $amount Cents, zero or more.
+     * @param string $provider Who gave it, e.g. `coupon` — not the payment
+     *                         gateway's name: the entry is filed under its
+     *                         own reference as payment id, and a webhook
+     *                         looks payment ids up per provider.
+     * @param string $reference Your own id for this credit.
+     * @return void
+     *
+     * @throws \InvalidArgumentException For a negative amount.
+     */
+    public function credit(
+        Order $order,
+        int $amount,
+        string $provider,
+        string $reference
+    ): void {
+        $movement = new Movement(EntryKind::Credited, $reference, $amount);
+
+        foreach ($order->getPaymentEntries() as $entry) {
+            if (
+                $entry->provider === $provider &&
+                $entry->kind === EntryKind::Credited->value &&
+                $entry->reference === $reference
+            ) {
+                $this->recompute($order);
+
+                return;
+            }
+        }
+
+        // No payment attempt gave this money back, so the credit is filed
+        // under its own reference — never the order's current attempt, whose
+        // status reports derive() reads.
+        $entry = $this->entry(
+            $order,
+            $provider,
+            $reference,
+            EntryKind::Credited
+        );
+        $entry->amount = $movement->amount;
+        $entry->reference = $movement->reference;
+        $this->write($entry);
+
+        $this->recompute($order);
+    }
+
+    /**
      * Record a webhook about a payment id no order's attempt carries.
      *
      * @param string $provider
@@ -233,16 +289,34 @@ class PaymentLedger
     }
 
     /**
-     * Derive the order's status from its entries into `payment_status`, and
-     * dispatch the matching event when it changed. See the table in
-     * docs/payment.md.
+     * Write the order's balance, derive its status from its entries into
+     * `payment_status`, and dispatch the matching event when it changed. See
+     * the table in docs/payment.md.
      *
      * @param Order $order
      * @return void
      */
     public function recompute(Order $order): void
     {
+        $this->rebalance($order);
         $this->settle($order, $this->derive($order));
+    }
+
+    /**
+     * Write only the order's balance — its frozen total less the money kept —
+     * into `balance`. Neither derives nor moves the status, so call it after
+     * changing an order's total: the order stays paid while the balance says
+     * what is owed or to give back. See docs/payment.md#the-balance.
+     *
+     * @param Order $order
+     * @return void
+     */
+    public function rebalance(Order $order): void
+    {
+        $balance = $order->getTotal() - $order->getNet();
+
+        $this->writeBalance($order, $balance);
+        $order->balance = $balance;
     }
 
     /**
@@ -407,6 +481,26 @@ class PaymentLedger
             (int) $order->id,
             $from
         ) === 1;
+    }
+
+    /**
+     * Write `balance` alone rather than save() the whole row: a webhook's copy
+     * of the order would otherwise put back every column staff changed since
+     * it loaded. A test seam like {@see write()}.
+     *
+     * @param Order $order
+     * @param int $balance
+     * @return void
+     */
+    protected function writeBalance(Order $order, int $balance): void
+    {
+        Connection::get()->update_query(
+            'UPDATE `' .
+                Order::get_full_table_name() .
+                '` SET balance = ? WHERE id = ?',
+            $balance,
+            (int) $order->id
+        );
     }
 
     /**

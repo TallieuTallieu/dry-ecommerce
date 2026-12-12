@@ -24,6 +24,7 @@ declare(strict_types=1);
  * booted Dry application and a live connection, which the suite does not have.
  */
 
+use Tests\Support\CapturingAddBalanceToOrderTable;
 use Tests\Support\CapturingAddBoxToAddresses;
 use Tests\Support\CapturingAddCartLifecycleColumns;
 use Tests\Support\CapturingAddFulfillmentAttributesToOrderTable;
@@ -1067,3 +1068,54 @@ it(
         );
     }
 );
+
+it('adds an indexed, signed balance to the order table', function (): void {
+    $revision = new CapturingAddBalanceToOrderTable(new QueryBuilder());
+    $revision->up();
+
+    expect($revision->statements)->toHaveCount(2);
+    expect($revision->statements[0])->toContain(
+        'ALTER TABLE `ecommerce_order`'
+    );
+    expect($revision->statements[0])->toContain(
+        'ADD `balance` BIGINT(20) NULL'
+    );
+    expect($revision->statements[0])->not->toContain('UNSIGNED');
+    expect($revision->statements[0])->toContain(
+        'ADD INDEX `idx_balance_state` (`balance`, `state`)'
+    );
+});
+
+it('fills every order\'s balance from its ledger entries', function (): void {
+    // Total less net, each kind signed the way Order::getNet() reads it; an
+    // order with no entries owes its total, a draft's NULL total counts 0.
+    $revision = new CapturingAddBalanceToOrderTable(new QueryBuilder());
+    $revision->up();
+
+    expect($revision->statements[1])->toBe(
+        'UPDATE `ecommerce_order` o' .
+            ' LEFT JOIN (SELECT `order`, SUM(CASE `kind`' .
+            " WHEN 'captured' THEN `amount`" .
+            " WHEN 'refunded' THEN -`amount`" .
+            " WHEN 'refund_reversed' THEN `amount`" .
+            " WHEN 'chargeback' THEN -`amount`" .
+            " WHEN 'chargeback_reversed' THEN `amount`" .
+            " WHEN 'credited' THEN -`amount`" .
+            ' ELSE 0 END) AS `net`' .
+            ' FROM `ecommerce_payment_entry`' .
+            ' WHERE `order` IS NOT NULL GROUP BY `order`) e' .
+            ' ON e.`order` = o.`id`' .
+            ' SET o.`balance` = COALESCE(o.`total`, 0) - COALESCE(e.`net`, 0)'
+    );
+});
+
+it('drops the balance and its index on the way down', function (): void {
+    $revision = new CapturingAddBalanceToOrderTable(new QueryBuilder());
+    $revision->down();
+
+    expect($revision->statements)->toHaveCount(1);
+    expect($revision->statements[0])->toContain(
+        'DROP INDEX `idx_balance_state`'
+    );
+    expect($revision->statements[0])->toContain('DROP COLUMN `balance`');
+});

@@ -6,13 +6,13 @@ the order below is the order things actually have to happen in.
 
 ## Requirements
 
-|              |                                                    |
-| ------------ | -------------------------------------------------- |
-| PHP          | `^8.4`                                             |
-| dry          | `^4.0`                                             |
-| oak          | `^3.0 \|\| ^4.0`                                   |
-| dry-dbi      | `^3.0`                                             |
-| dry-accounts | `^3 \|\| ^4` — **optional**, in `require-dev` here |
+|              |                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------- |
+| PHP          | `^8.4`                                                                                 |
+| dry          | `^4.0`                                                                                 |
+| oak          | `^3.0 \|\| ^4.0`                                                                       |
+| dry-dbi      | `^3.0`                                                                                 |
+| dry-accounts | `^3 \|\| ^4 \|\| ^5` — **optional**: `suggest`, `conflict` below 3, `require-dev` here |
 
 dry-accounts is a supported pairing, not a dependency. Exactly one class in
 `src/` names it (`AccountsUserResolver`), only in a constructor type hint, which
@@ -117,7 +117,7 @@ figure, not a shop that will not boot.
 
 ## Migrations
 
-The provider registers a migrator named `ecommerce` with thirty-two
+The provider registers a migrator named `ecommerce` with thirty-three
 revisions: fourteen create the tables below, and the others alter existing
 tables (the frozen `fulfillment_attributes` column on
 `ecommerce_order`, the per-line `options` columns on both line tables, the
@@ -138,8 +138,9 @@ the `box` column for the
 [`vat_percentage`](tax.md#the-order-line-keeps-its-rate) each order line was
 sold at, [how a capture was paid](payment.md#how-it-was-paid) on the
 ledger, the order's [`uuid`](orders.md#the-uuid), added empty — run `ecommerce:fill-order-uuids` after migrating —
-the uppercase, [unique discount codes](discounts.md#codes), and the order's
-`fulfillment_reduction`). One of the fourteen creates `ecommerce_payment_entry`, the
+the uppercase, [unique discount codes](discounts.md#codes), the order's
+`fulfillment_reduction`, and its [`balance`](payment.md#the-balance), filled
+from the ledger). One of the fourteen creates `ecommerce_payment_entry`, the
 [payment ledger](payment.md#the-ledger); another `ecommerce_order_sequence`,
 the counter behind [yearly order numbers](orders.md#yearly-numbers), empty
 unless the shop opts in; the last two `ecommerce_coupon` and
@@ -157,7 +158,7 @@ ecommerce_coupon            ecommerce_coupon_redemption
 
 ```sh
 php oak migration migrate
-php oak migration list        # ecommerce (32/32)
+php oak migration list        # ecommerce (33/33)
 ```
 
 Revisions are **appended to the list, never inserted into it.** Oak's migrator
