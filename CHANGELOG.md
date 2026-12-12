@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.20.0 - 2026-12-12
+
+### Features
+
+- **ecommerce:** Store an order's balance and credit a give-back
+
 ## 3.19.1 - 2026-11-19
 
 ### Features
