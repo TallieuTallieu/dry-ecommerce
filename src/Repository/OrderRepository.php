@@ -11,6 +11,7 @@ use Tnt\Dbi\QueryBuilder;
 use Tnt\Ecommerce\Model\Customer;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
@@ -165,6 +166,28 @@ class OrderRepository extends Repository
                 'payment_status',
                 $status instanceof PaymentStatus ? $status->value : $status
             )
+        );
+
+        return $this;
+    }
+
+    /**
+     * Orders in any of the given payment positions: the status, and for a
+     * paid order its balance, as {@see Order::getPaymentPosition()} reads
+     * them. A paid order whose balance is NULL counts as Paid. "Still to
+     * pay" for a shop's desk is `withPaymentPosition(Open, BalanceDue)`. See
+     * docs/orders.md#filtering-by-payment-position.
+     *
+     * @param PaymentPosition $position
+     * @param PaymentPosition ...$more
+     * @return static
+     */
+    public function withPaymentPosition(
+        PaymentPosition $position,
+        PaymentPosition ...$more
+    ): static {
+        $this->addCriteria(
+            new PaymentPositionCriteria([$position, ...array_values($more)])
         );
 
         return $this;

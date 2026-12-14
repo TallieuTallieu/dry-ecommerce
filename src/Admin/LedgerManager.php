@@ -132,8 +132,9 @@ class LedgerManager extends Manager
     /**
      * An order's money at a glance, for the shop's own Payments page above
      * the inlined ledger: the total, the money paid, credited and refunded,
-     * and the balance they leave. The order manager is the shop's, so the
-     * shop places it. See docs/admin.md#the-payment-summary.
+     * the balance they leave, and under it the payment position. The order
+     * manager is the shop's, so the shop places it. See
+     * docs/admin.md#the-payment-summary.
      *
      * @return Group
      */
@@ -185,6 +186,15 @@ class LedgerManager extends Manager
                             $order->getBalance(),
                             $order->getPaymentStatus()
                         )
+                    )
+                )
+                ->set_total_note(
+                    'Position',
+                    'payment_position',
+                    self::ofOrder(
+                        static fn(Order $order): string => $order
+                            ->getPaymentPosition()
+                            ->label()
                     )
                 ),
         ])

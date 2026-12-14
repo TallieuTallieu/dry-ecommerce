@@ -296,6 +296,7 @@ $order->getCredited(); // Σ credited: given back other than by a refund
 $order->getNet(); // paid − returned − credited
 $order->getBalance(); // total − net, stored: > 0 owed, < 0 to give back
 $order->getOutstanding(); // max(0, balance)
+$order->getPaymentPosition(); // status + balance, for staff
 $order->getPaymentEntries(); // the history itself, oldest first
 $order->getPaymentMethod(); // how the latest capture was paid; 'free' for €0
 $order->getPaymentCardLabel(); // the card's brand, when there is one
@@ -303,7 +304,9 @@ $order->getPaymentCardLabel(); // the card's brand, when there is one
 
 `getTotal()` is what the order costs, frozen at placement; these are what
 actually happened to the money. The balance is the one a list filters on, so
-it is stored; see [Payment](payment.md#the-balance).
+it is stored; see [Payment](payment.md#the-balance). The payment position
+puts the status and the balance in one word for staff; see
+[Payment](payment.md#where-the-money-stands).
 
 ## The order reference
 
@@ -501,6 +504,10 @@ OrderRepository::create()->forUser($userId)->placed()->all(); // order history
 OrderRepository::create()->withPaymentStatus(PaymentStatus::Paid)->all();
 OrderRepository::create()->placed()->owing()->all(); // balance > 0
 OrderRepository::create()->placed()->toGiveBack()->all(); // balance < 0
+OrderRepository::create()
+    ->placed()
+    ->withPaymentPosition(PaymentPosition::Open, PaymentPosition::BalanceDue)
+    ->all(); // still to pay
 OrderRepository::create()->drafts()->updatedBefore($cutoff)->all(); // the reaper's
 ```
 
@@ -520,6 +527,33 @@ One subtlety: a legacy order _reads_ as pending through `getPaymentStatus()`,
 but its column holds `''`, so filtering on `PaymentStatus::Pending` will not
 find it — the query runs against what the column holds; only the reader
 interprets.
+
+### Filtering by payment position
+
+`withPaymentPosition()` takes one or more
+[payment positions](payment.md#where-the-money-stands) and matches an order
+in any of them, as `getPaymentPosition()` reads it:
+
+```php
+use Tnt\Ecommerce\Payment\PaymentPosition;
+
+$repository->withPaymentPosition(PaymentPosition::ToGiveBack);
+$repository->withPaymentPosition(
+    PaymentPosition::Open,
+    PaymentPosition::BalanceDue
+);
+```
+
+The positions are one bracketed `OR` group, so it composes with the other
+scopes. A paid order whose balance is `NULL` counts as Paid, and an unknown
+status as Open, as the order reads them. `owing()` and `toGiveBack()` stay
+the raw balance filters, for every status.
+
+Only the paid positions (Paid, Balance due, To give back) compare the
+balance, which is indexed. `payment_status` has no index of its own, so a
+group that names Open, Refunded, Partially refunded or Not paid reads every
+placed order. That is fine for a shop's order count; a shop with far more
+orders adds an index on `payment_status` in a revision of its own.
 
 ## Figures over a period
 

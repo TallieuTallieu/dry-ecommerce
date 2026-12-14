@@ -1,0 +1,54 @@
+# dry-ecommerce
+
+The e-commerce building blocks a DRY shop orders, pays and gives money back
+with.
+
+## Money on an order
+
+**Payment status**:
+What happened to the customer's payment, as the payment provider and the
+refunds report it. Editing an order's total never changes it.
+_Avoid_: Order status, payment state
+
+**Net**:
+The money the shop kept on an order: paid, less what was refunded and credited.
+_Avoid_: Received, amount paid
+
+**Balance**:
+An order's total less its net. Above zero is money still to come in, below
+zero is money to give back. It does not know why: a refund on an unchanged
+total raises it too.
+_Avoid_: Outstanding (that is the balance floored at zero), difference, coupon
+balance
+
+**Refund**:
+Money returned to the customer through the payment provider. It changes the
+payment status.
+_Avoid_: Credit, give-back
+
+**Credit**:
+Money given back to the customer in another way, such as a discount code. It
+lowers net and the balance, and never counts as a refund.
+_Avoid_: Refund, difference credited
+
+**Payment position**:
+Where an order's money stands for staff: its payment status, and for a paid
+order also its balance. A partially refunded order does not read the balance.
+_Avoid_: Settlement, payment standing
+
+**Balance due**:
+The payment position of a paid order whose balance is above zero: the total
+rose after payment.
+_Avoid_: Owing (the balance filter for any order above zero)
+
+**To give back**:
+The payment position of a paid order whose balance is below zero: the total
+came down after payment, and nothing was refunded or credited for it yet.
+_Avoid_: To refund
+
+## Discounts
+
+**Coupon balance**:
+What is left to spend on a fixed coupon. It belongs to the coupon, never to an
+order.
+_Avoid_: Balance (that is an order's), credit, remaining value

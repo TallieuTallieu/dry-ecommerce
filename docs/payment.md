@@ -191,6 +191,43 @@ while it is still `NULL`: a draft, or an order the ledger has not touched.
 The filters skip `NULL` rows. The revision that adds the column fills it for
 every existing order from its entries.
 
+## Where the money stands
+
+The payment status says what happened to the payment, and stays `paid` when a
+change of the total moves the balance. Staff need both in one word: the
+order's **payment position**.
+
+```php
+use Tnt\Ecommerce\Payment\PaymentPosition;
+
+$order->getPaymentPosition(); // PaymentPosition::BalanceDue, say
+$order->getPaymentPosition()->label(); // 'Balance due'
+```
+
+| Status                          | Balance | Position           |
+| ------------------------------- | ------- | ------------------ |
+| `pending`                       | any     | Open               |
+| `paid`                          | `0`     | Paid               |
+| `paid`                          | `> 0`   | Balance due        |
+| `paid`                          | `< 0`   | To give back       |
+| `partially_refunded`            | any     | Partially refunded |
+| `refunded`                      | any     | Refunded           |
+| `failed`, `canceled`, `expired` | any     | Not paid           |
+
+Only a paid order reads the balance. A refund on an unchanged total raises
+it, so a partially refunded order would read as owing when nothing is; the
+shop that lowers the total before every give-back can read the balance
+itself. A paid order whose balance the ledger never wrote (`NULL`) counts as
+Paid.
+
+The position reads the stored balance, as
+[`withPaymentPosition()`](orders.md#filtering-by-payment-position) does, so a
+label and a list filter never disagree. `label()` gives the backend's
+English word and `style()` an `EnumView` label colour; `options()` gives
+both as `[value, label, style]` per position, for a list column or filter.
+A shop with a position of its own, such as canceled by the shop, wraps the
+enum rather than extending it.
+
 ## Credits
 
 A shop can give money back other than through the gateway: a discount code
