@@ -22,6 +22,8 @@ test(
         expect($sql)->toContain('GROUP BY `bucket`');
         expect(substr_count($sql, '?'))->toBe(count($parameters));
 
+        // sc-12664: placed and legacy '' only, so a canceled order is not
+        // counted.
         [$from, $to] = $period->span();
         expect(array_slice($parameters, -4))->toBe(['placed', '', $from, $to]);
     }

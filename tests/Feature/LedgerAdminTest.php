@@ -34,6 +34,7 @@ use Tnt\Ecommerce\Admin\PaymentGrouping;
 use Tnt\Ecommerce\Contracts\LedgerPortalInterface;
 use Tnt\Ecommerce\EcommerceServiceProvider;
 use Tnt\Ecommerce\Model\PaymentEntry;
+use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
 use Tnt\Ecommerce\Payment\PaymentStatus;
@@ -499,13 +500,15 @@ it('reads the stored balance when the ledger wrote one', function (): void {
 
 it('words a balance by its sign, never as balance due', function (): void {
     foreach ([PaymentStatus::Pending, PaymentStatus::Paid] as $status) {
-        expect(LedgerManager::balance(2000, $status))->toBe(
+        expect(LedgerManager::balance(2000, $status, OrderState::Placed))->toBe(
             'To come in € 20,00'
         );
-        expect(LedgerManager::balance(-2000, $status))->toBe(
-            'To give back € 20,00'
+        expect(
+            LedgerManager::balance(-2000, $status, OrderState::Placed)
+        )->toBe('To give back € 20,00');
+        expect(LedgerManager::balance(0, $status, OrderState::Placed))->toBe(
+            '€ 0,00'
         );
-        expect(LedgerManager::balance(0, $status))->toBe('€ 0,00');
     }
 });
 
@@ -514,9 +517,15 @@ it(
     function (PaymentStatus $status): void {
         // A refund on an unchanged total raises the balance: a refunded
         // order would read "To come in" its whole total.
-        expect(LedgerManager::balance(12000, $status))->toBe('€ 120,00');
-        expect(LedgerManager::balance(-2000, $status))->toBe('−€ 20,00');
-        expect(LedgerManager::balance(0, $status))->toBe('€ 0,00');
+        expect(
+            LedgerManager::balance(12000, $status, OrderState::Placed)
+        )->toBe('€ 120,00');
+        expect(
+            LedgerManager::balance(-2000, $status, OrderState::Placed)
+        )->toBe('−€ 20,00');
+        expect(LedgerManager::balance(0, $status, OrderState::Placed))->toBe(
+            '€ 0,00'
+        );
     }
 )->with([
     'partially refunded' => [PaymentStatus::PartiallyRefunded],
@@ -538,6 +547,53 @@ it('sums a fully refunded order without calling it owed', function (): void {
     expect(summaryLines($order)['Balance'])->toBe('€ 120,00');
     expect(summaryLines($order)['Position'])->toBe('Refunded');
 });
+
+it(
+    'sums a canceled order as money to give back, then settled',
+    function (): void {
+        // sc-12664: a canceled order owes nothing, so all it kept is to give
+        // back until a credit (or a refund) brings it to nothing.
+        $order = new InMemoryOrder();
+        $order->state = OrderState::Canceled->value;
+        $order->total = 12000;
+        $order->balance = -12000;
+        $order->payment_status = PaymentStatus::Paid->value;
+        $order->entries = [
+            ledgerEntry(EntryKind::Captured, ['amount' => 12000]),
+        ];
+
+        expect(summaryLines($order))->toBe([
+            'Total' => '€ 120,00',
+            'Paid' => '€ 120,00',
+            'Credited' => '€ 0,00',
+            'Refunded' => '€ 0,00',
+            'Balance' => 'To give back € 120,00',
+            'Position' => 'Canceled',
+        ]);
+
+        $order->entries[] = ledgerEntry(EntryKind::Credited, [
+            'amount' => 12000,
+        ]);
+        $order->balance = 0;
+
+        expect(summaryLines($order)['Credited'])->toBe('€ 120,00');
+        expect(summaryLines($order)['Balance'])->toBe('€ 0,00');
+        expect(summaryLines($order)['Position'])->toBe('Canceled');
+    }
+);
+
+it('words a canceled order\'s balance whatever its status', function (
+    PaymentStatus $status
+): void {
+    // A canceled order owes no total, so a refund cannot make its
+    // balance read as owing: the figure is always money to give back.
+    expect(LedgerManager::balance(-4000, $status, OrderState::Canceled))->toBe(
+        'To give back € 40,00'
+    );
+})->with([
+    'paid' => [PaymentStatus::Paid],
+    'partially refunded' => [PaymentStatus::PartiallyRefunded],
+]);
 
 it('titles the summary as the balance it ends on', function (): void {
     $group = LedgerManager::summary();

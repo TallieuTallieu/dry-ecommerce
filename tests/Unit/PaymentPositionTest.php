@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 use dry\admin\component\EnumView;
 use Tests\Support\InMemoryOrder;
+use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
@@ -19,7 +20,9 @@ it('places each status, a paid one by its balance', function (
     ?int $balance,
     PaymentPosition $position
 ): void {
-    expect(PaymentPosition::of($status, $balance))->toBe($position);
+    expect(PaymentPosition::of($status, $balance, OrderState::Placed))->toBe(
+        $position
+    );
 })->with([
     'pending, owing its total' => [
         PaymentStatus::Pending,
@@ -72,8 +75,35 @@ it('words every position for the backend, never as owing', function (): void {
         'Refunded',
         'Partially refunded',
         'Not paid',
+        'Canceled',
     ]);
 });
+
+it('places a canceled order as canceled, whatever its money', function (
+    PaymentStatus $status,
+    ?int $balance
+): void {
+    // sc-12664: the shop ended it; its money only says what is still to
+    // give back.
+    expect(PaymentPosition::of($status, $balance, OrderState::Canceled))->toBe(
+        PaymentPosition::Canceled
+    );
+})->with([
+    'paid, money kept' => [PaymentStatus::Paid, -10000],
+    'paid, credited back' => [PaymentStatus::Paid, 0],
+    'refunded' => [PaymentStatus::Refunded, 0],
+    'partially refunded' => [PaymentStatus::PartiallyRefunded, -4000],
+    'never paid' => [PaymentStatus::Pending, 0],
+    'never balanced' => [PaymentStatus::Failed, null],
+]);
+
+it('places a placed or draft order by its money alone', function (
+    OrderState $state
+): void {
+    expect(PaymentPosition::of(PaymentStatus::Paid, 2000, $state))->toBe(
+        PaymentPosition::BalanceDue
+    );
+})->with([OrderState::Placed, OrderState::Draft]);
 
 it(
     'colours a position settled, waiting on someone, or gone',
@@ -96,6 +126,11 @@ it(
         expect(PaymentPosition::NotPaid->style())->toBe(
             EnumView::STYLE_LABEL_DISABLED
         );
+
+        // Projects show "canceled by the shop" in red.
+        expect(PaymentPosition::Canceled->style())->toBe(
+            EnumView::STYLE_LABEL_ERROR
+        );
     }
 );
 
@@ -110,18 +145,34 @@ it('offers every position as an EnumView option', function (): void {
     ]);
 });
 
-it('reads an order\'s position from its status and stored balance', function (
-    string $status,
-    ?int $balance,
-    PaymentPosition $position
-): void {
-    $order = new InMemoryOrder();
-    $order->payment_status = $status;
-    $order->balance = $balance;
+it(
+    'reads an order\'s position from its state, status and stored balance',
+    function (
+        string $state,
+        string $status,
+        ?int $balance,
+        PaymentPosition $position
+    ): void {
+        $order = new InMemoryOrder();
+        $order->state = $state;
+        $order->payment_status = $status;
+        $order->balance = $balance;
 
-    expect($order->getPaymentPosition())->toBe($position);
-})->with([
-    'paid, total raised' => ['paid', 2000, PaymentPosition::BalanceDue],
-    'paid, never balanced' => ['paid', null, PaymentPosition::Paid],
-    'a legacy empty status' => ['', 12000, PaymentPosition::Open],
+        expect($order->getPaymentPosition())->toBe($position);
+    }
+)->with([
+    'paid, total raised' => [
+        'placed',
+        'paid',
+        2000,
+        PaymentPosition::BalanceDue,
+    ],
+    'paid, never balanced' => ['placed', 'paid', null, PaymentPosition::Paid],
+    'a legacy empty status' => ['', '', 12000, PaymentPosition::Open],
+    'canceled, money kept' => [
+        'canceled',
+        'paid',
+        -12000,
+        PaymentPosition::Canceled,
+    ],
 ]);

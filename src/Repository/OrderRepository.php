@@ -110,9 +110,10 @@ class OrderRepository extends Repository
     }
 
     /**
-     * Only placed orders. Every list an admin or a customer sees should go
-     * through this: a draft is a half-filled form, not an order, and must not
-     * show up anywhere an order does. Spelled "not draft" rather than
+     * Only placed orders — canceled ones too, since they were placed. Every
+     * list an admin or a customer sees should go through this: a draft is a
+     * half-filled form, not an order, and must not show up anywhere an order
+     * does. Spelled "not draft" rather than
      * "= placed" so legacy rows — whose column holds '' but which were all
      * real orders — stay in. See docs/orders.md.
      *
@@ -172,9 +173,10 @@ class OrderRepository extends Repository
     }
 
     /**
-     * Orders in any of the given payment positions: the status, and for a
-     * paid order its balance, as {@see Order::getPaymentPosition()} reads
-     * them. A paid order whose balance is NULL counts as Paid. "Still to
+     * Orders in any of the given payment positions: canceled, else the
+     * status, and for a paid order its balance, as
+     * {@see Order::getPaymentPosition()} reads them. A paid order whose
+     * balance is NULL counts as Paid. "Still to
      * pay" for a shop's desk is `withPaymentPosition(Open, BalanceDue)`. See
      * docs/orders.md#filtering-by-payment-position.
      *
@@ -196,9 +198,10 @@ class OrderRepository extends Repository
     /**
      * Orders that still owe money: a balance above zero. Whether only paid
      * orders count is the caller's to add ({@see withPaymentStatus()}) — a
-     * pending order owes its whole total too. An order whose balance the
-     * ledger never wrote holds NULL and matches neither this nor
-     * {@see toGiveBack()}. See docs/payment.md#the-balance.
+     * pending order owes its whole total too. A canceled order never matches:
+     * it owes nothing. An order whose balance the ledger never wrote holds
+     * NULL and matches neither this nor {@see toGiveBack()}. See
+     * docs/payment.md#the-balance.
      *
      * @return static
      */
@@ -212,7 +215,11 @@ class OrderRepository extends Repository
     /**
      * Orders the shop owes money back to: a balance below zero, more kept
      * than the total — it came down after payment, say, and nothing was
-     * refunded or credited for it yet.
+     * refunded or credited for it yet — or a canceled order still holding
+     * money. Narrow to those with
+     * `withPaymentPosition(PaymentPosition::Canceled)`, or to live paid
+     * orders with `withPaymentPosition(PaymentPosition::ToGiveBack)`. See
+     * docs/payment.md#a-canceled-order.
      *
      * @return static
      */

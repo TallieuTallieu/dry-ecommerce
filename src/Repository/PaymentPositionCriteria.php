@@ -7,6 +7,7 @@ namespace Tnt\Ecommerce\Repository;
 use Tnt\Dbi\Contracts\CriteriaInterface;
 use Tnt\Dbi\QueryBuilder;
 use Tnt\Dbi\Raw;
+use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
@@ -17,9 +18,10 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
  * `(status = 'paid' AND balance > 0)` reads the same whatever an edit puts
  * beside it. The brackets wrap the column and the value rather than the whole
  * condition, so MySQL still sees a plain comparison on the balance index.
- * Mirrors {@see PaymentPosition::of()}: a paid order
- * whose balance is NULL counts as Paid, and a status the enum does not know
- * (NULL, a legacy '') counts as Open, as `Order::getPaymentStatus()` reads it.
+ * Mirrors {@see PaymentPosition::of()}: a canceled order is Canceled and in
+ * no other position, a paid order whose balance is NULL counts as Paid, and a
+ * status the enum does not know (NULL, a legacy '') counts as Open, as
+ * `Order::getPaymentStatus()` reads it.
  *
  * @internal Built by {@see OrderRepository::withPaymentPosition()}.
  */
@@ -44,17 +46,28 @@ final class PaymentPositionCriteria implements CriteriaInterface
         $table = '`' . $queryBuilder->getTable() . '`.';
         $status = $table . '`payment_status`';
         $balance = $table . '`balance`';
+        $state = $table . '`state`';
 
         $queryBuilder->whereGroup(function (QueryBuilder $queryBuilder) use (
             $status,
-            $balance
+            $balance,
+            $state
         ): void {
             foreach ($this->positions as $position) {
                 [$field, $operator, $value] = self::term(
                     $position,
                     $status,
-                    $balance
+                    $balance,
+                    $state
                 );
+
+                // Every position but Canceled reads a live order only.
+                if ($position !== PaymentPosition::Canceled) {
+                    $field = new Raw(
+                        $state . ' != ? AND ' . $field->getValue(),
+                        [OrderState::Canceled->value, ...$field->getBindings()]
+                    );
+                }
 
                 $queryBuilder->where(
                     new Raw('(' . $field->getValue(), $field->getBindings()),
@@ -68,30 +81,37 @@ final class PaymentPositionCriteria implements CriteriaInterface
 
     /**
      * One position as a `field operator value` condition, unbracketed;
-     * {@see apply()} adds the brackets.
+     * {@see apply()} adds the brackets, and the live-order test before it.
      *
      * @param PaymentPosition $position
      * @param string $status The qualified status column
      * @param string $balance The qualified balance column
+     * @param string $state The qualified state column
      * @return array{0: Raw, 1: string, 2: Raw}
      */
     private static function term(
         PaymentPosition $position,
         string $status,
-        string $balance
+        string $balance,
+        string $state
     ): array {
         $paid = PaymentStatus::Paid->value;
 
         return match ($position) {
+            // Brackets of its own: the live-order test apply() ANDs in front
+            // would otherwise bind to the IS NULL alone.
             PaymentPosition::Open => [
-                new Raw($status . ' IS NULL OR ' . $status),
+                new Raw('(' . $status . ' IS NULL OR ' . $status),
                 'NOT IN',
-                self::list(
-                    array_values(
-                        array_filter(
-                            PaymentStatus::cases(),
-                            static fn(PaymentStatus $case): bool => $case !==
-                                PaymentStatus::Pending
+                self::closed(
+                    self::list(
+                        array_values(
+                            array_filter(
+                                PaymentStatus::cases(),
+                                static fn(
+                                    PaymentStatus $case
+                                ): bool => $case !== PaymentStatus::Pending
+                            )
                         )
                     )
                 ),
@@ -132,7 +152,23 @@ final class PaymentPositionCriteria implements CriteriaInterface
                     PaymentStatus::Expired,
                 ]),
             ],
+            PaymentPosition::Canceled => [
+                new Raw($state),
+                '=',
+                self::value(OrderState::Canceled->value),
+            ],
         };
+    }
+
+    /**
+     * A value with the bracket its field opened closed after it.
+     *
+     * @param Raw $value
+     * @return Raw
+     */
+    private static function closed(Raw $value): Raw
+    {
+        return new Raw($value->getValue() . ')', $value->getBindings());
     }
 
     /**

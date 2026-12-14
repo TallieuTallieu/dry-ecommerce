@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Payment;
 
 use dry\admin\component\EnumView;
+use Tnt\Ecommerce\Order\OrderState;
 
 /**
- * Where an order's money stands for staff: its payment status, and for a
- * paid order also its balance, which a change of the total moves while the
+ * Where an order's money stands for staff: canceled by the shop, whatever its
+ * money; else its payment status, and for a paid order also its balance, which a change of the total moves while the
  * status stays paid. A partially refunded order does not read the balance: a
  * refund on an unchanged total raises it, so it would read as owing when
  * nothing is. See docs/payment.md#where-the-money-stands.
@@ -35,16 +36,34 @@ enum PaymentPosition: string
     case NotPaid = 'not_paid';
 
     /**
-     * The position of a status and the stored balance. A paid order whose
-     * balance the ledger never wrote (`null`) counts as paid, as the
-     * repository's filter counts it.
+     * The shop canceled the order ({@see OrderState::Canceled}), paid or
+     * not. It owes nothing; a balance below zero is money still to give
+     * back.
+     */
+    case Canceled = 'canceled';
+
+    /**
+     * The position of a status and the stored balance, or Canceled for a
+     * canceled order whatever both say. The state is required: a caller that
+     * left it out would read a canceled order as paid. An order answers
+     * {@see \Tnt\Ecommerce\Model\Order::getPaymentPosition()} itself. A paid
+     * order whose balance the ledger never wrote (`null`) counts as paid, as
+     * the repository's filter counts it.
      *
      * @param PaymentStatus $status
      * @param int|null $balance
+     * @param OrderState $state
      * @return self
      */
-    public static function of(PaymentStatus $status, ?int $balance): self
-    {
+    public static function of(
+        PaymentStatus $status,
+        ?int $balance,
+        OrderState $state
+    ): self {
+        if ($state === OrderState::Canceled) {
+            return self::Canceled;
+        }
+
         return match ($status) {
             PaymentStatus::Pending => self::Open,
             PaymentStatus::Paid => match (true) {
@@ -76,11 +95,13 @@ enum PaymentPosition: string
             self::Refunded => 'Refunded',
             self::PartiallyRefunded => 'Partially refunded',
             self::NotPaid => 'Not paid',
+            self::Canceled => 'Canceled',
         };
     }
 
     /**
-     * The backend's label colour: settled, waiting on someone, or gone.
+     * The backend's label colour: settled, waiting on someone, gone, or
+     * ended by the shop.
      *
      * @return string One of EnumView's `STYLE_LABEL_*`
      */
@@ -96,6 +117,7 @@ enum PaymentPosition: string
             self::PartiallyRefunded
                 => EnumView::STYLE_LABEL_DEFAULT,
             self::NotPaid => EnumView::STYLE_LABEL_DISABLED,
+            self::Canceled => EnumView::STYLE_LABEL_ERROR,
         };
     }
 
