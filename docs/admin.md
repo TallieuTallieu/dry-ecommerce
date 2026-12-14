@@ -122,13 +122,15 @@ $this->add_subpage(
 | Credited | `getCredited()`: given back other than by a refund, a code say.               |
 | Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.             |
 | Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00. |
+| Position | `getPaymentPosition()`: the payment position, under the balance.              |
 
 The balance gets words only while it means money to come in or give back: a
 pending order (its whole total) and a paid one (the difference a change of
 the total left). Any other status shows the bare figure: a refund on an
 unchanged total raises the balance, so a refunded order would read as owing
 its whole total. It never says "balance due", which is a paid order's payment
-position (see [Payment](payment.md#the-balance)).
+position, shown on the line under it (see
+[Payment](payment.md#where-the-money-stands)).
 Amounts are euros, as the Ledger writes them (`LedgerManager::euros()`).
 
 ## Coupons

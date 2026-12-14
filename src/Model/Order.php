@@ -21,6 +21,7 @@ use Tnt\Ecommerce\Facade\Shop;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Order\OrderUuid;
 use Tnt\Ecommerce\Payment\EntryKind;
+use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 use Tnt\Ecommerce\Repository\PaymentEntryRepository;
 use Tnt\Ecommerce\Tax\PriceConvention;
@@ -703,6 +704,23 @@ class Order extends Model implements OrderInterface, TotalingInterface
     public function getOutstanding(): int
     {
         return max(0, $this->getBalance());
+    }
+
+    /**
+     * Where the order's money stands for staff: its payment status, and for
+     * a paid order also its balance. Reads the stored balance, as
+     * {@see \Tnt\Ecommerce\Repository\OrderRepository::withPaymentPosition()}
+     * does, so a label and a filter never disagree. See
+     * docs/payment.md#where-the-money-stands.
+     *
+     * @return PaymentPosition
+     */
+    public function getPaymentPosition(): PaymentPosition
+    {
+        return PaymentPosition::of(
+            $this->getPaymentStatus(),
+            $this->balance === null ? null : (int) $this->balance
+        );
     }
 
     /**

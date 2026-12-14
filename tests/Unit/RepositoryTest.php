@@ -24,6 +24,7 @@ use Tnt\Ecommerce\Model\OrderItem;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Model\Stock;
 use Tnt\Ecommerce\Model\StockItem;
+use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Repository\AddressRepository;
 use Tnt\Ecommerce\Repository\CartItemRepository;
 use Tnt\Ecommerce\Repository\CartRepository;
@@ -158,6 +159,125 @@ it('filters orders on their balance', function (
     'still owing' => ['owing', '>'],
     'to give back' => ['toGiveBack', '<'],
 ]);
+
+/**
+ * The SQL and bindings a placed() order query builds with the given
+ * positions.
+ *
+ * @return array{0: string, 1: array<int, mixed>}
+ */
+function positionQuery(PaymentPosition ...$positions): array
+{
+    $repository = OrderRepository::create()->placed();
+    $repository->withPaymentPosition(...$positions);
+
+    $method = new ReflectionMethod(
+        Tnt\Dbi\Repository::class,
+        'createQueryBuilder'
+    );
+    $builder = $method->invoke($repository);
+    assert($builder instanceof Tnt\Dbi\QueryBuilder);
+
+    $builder->selectAll();
+    $builder->build();
+
+    return [$builder->getQuery(), $builder->getParameters()];
+}
+
+it('filters orders on one payment position', function (): void {
+    // sc-12662: a paid order whose total rose since — the status and the
+    // balance in one bracketed term, the balance on its index.
+    [$query, $parameters] = positionQuery(PaymentPosition::BalanceDue);
+
+    expect($query)->toBe(
+        'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
+            ' WHERE `ecommerce_order`.`state` != ?' .
+            ' AND  ( `ecommerce_order`.`payment_status` = ?' .
+            ' AND `ecommerce_order`.`balance` > ? ) ' .
+            ' ORDER BY `ecommerce_order`.`created` DESC'
+    );
+    expect($parameters)->toBe(['draft', 'paid', 0]);
+});
+
+it(
+    'filters orders on several payment positions at once, as one OR group',
+    function (): void {
+        // "Still to pay" at a desk: nothing paid yet, or a paid order owing.
+        [$query, $parameters] = positionQuery(
+            PaymentPosition::Open,
+            PaymentPosition::BalanceDue
+        );
+
+        expect($query)->toBe(
+            'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
+                ' WHERE `ecommerce_order`.`state` != ?' .
+                ' AND  ( `ecommerce_order`.`payment_status` IS NULL' .
+                ' OR `ecommerce_order`.`payment_status`' .
+                ' NOT IN (?, ?, ?, ?, ?, ?)' .
+                ' OR `ecommerce_order`.`payment_status` = ?' .
+                ' AND `ecommerce_order`.`balance` > ? ) ' .
+                ' ORDER BY `ecommerce_order`.`created` DESC'
+        );
+        expect($parameters)->toBe([
+            'draft',
+            'paid',
+            'failed',
+            'canceled',
+            'expired',
+            'refunded',
+            'partially_refunded',
+            'paid',
+            0,
+        ]);
+    }
+);
+
+it('builds a term for every payment position', function (
+    PaymentPosition $position,
+    string $condition,
+    array $bindings
+): void {
+    // A paid order the ledger never balanced (NULL) counts as Paid, as
+    // PaymentPosition::of() reads it.
+    [$query, $parameters] = positionQuery($position);
+
+    expect($query)->toContain(' ( ' . $condition . ' ) ');
+    expect($parameters)->toBe(['draft', ...$bindings]);
+})->with([
+    'paid' => [
+        PaymentPosition::Paid,
+        '`ecommerce_order`.`payment_status` = ?' .
+        ' AND COALESCE(`ecommerce_order`.`balance`, 0) = ?',
+        ['paid', 0],
+    ],
+    'to give back' => [
+        PaymentPosition::ToGiveBack,
+        '`ecommerce_order`.`payment_status` = ?' .
+        ' AND `ecommerce_order`.`balance` < ?',
+        ['paid', 0],
+    ],
+    'refunded' => [
+        PaymentPosition::Refunded,
+        '`ecommerce_order`.`payment_status` = ?',
+        ['refunded'],
+    ],
+    'partially refunded' => [
+        PaymentPosition::PartiallyRefunded,
+        '`ecommerce_order`.`payment_status` = ?',
+        ['partially_refunded'],
+    ],
+    'not paid' => [
+        PaymentPosition::NotPaid,
+        '`ecommerce_order`.`payment_status` IN (?, ?, ?)',
+        ['failed', 'canceled', 'expired'],
+    ],
+]);
+
+it('names a position once however often it is asked for', function (): void {
+    expect(
+        positionQuery(PaymentPosition::Refunded, PaymentPosition::Refunded)
+    )->toBe(positionQuery(PaymentPosition::Refunded));
+});
 
 it('composes forUser with the other order scopes', function (): void {
     // One repository call chain for a customer-facing history page: the
