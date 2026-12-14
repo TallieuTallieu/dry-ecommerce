@@ -186,14 +186,15 @@ function positionQuery(PaymentPosition ...$positions): array
 
 it('filters orders on one payment position', function (): void {
     // sc-12662: a paid order whose total rose since — the status and the
-    // balance in one bracketed term, the balance on its index.
+    // balance in a term of its own brackets, so no OR beside it can split
+    // them; the balance stays a plain comparison for its index.
     [$query, $parameters] = positionQuery(PaymentPosition::BalanceDue);
 
     expect($query)->toBe(
         'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
             ' WHERE `ecommerce_order`.`state` != ?' .
-            ' AND  ( `ecommerce_order`.`payment_status` = ?' .
-            ' AND `ecommerce_order`.`balance` > ? ) ' .
+            ' AND  ( (`ecommerce_order`.`payment_status` = ?' .
+            ' AND `ecommerce_order`.`balance` > ?) ) ' .
             ' ORDER BY `ecommerce_order`.`created` DESC'
     );
     expect($parameters)->toBe(['draft', 'paid', 0]);
@@ -211,11 +212,11 @@ it(
         expect($query)->toBe(
             'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
                 ' WHERE `ecommerce_order`.`state` != ?' .
-                ' AND  ( `ecommerce_order`.`payment_status` IS NULL' .
+                ' AND  ( (`ecommerce_order`.`payment_status` IS NULL' .
                 ' OR `ecommerce_order`.`payment_status`' .
-                ' NOT IN (?, ?, ?, ?, ?, ?)' .
-                ' OR `ecommerce_order`.`payment_status` = ?' .
-                ' AND `ecommerce_order`.`balance` > ? ) ' .
+                ' NOT IN (?, ?, ?, ?, ?, ?))' .
+                ' OR (`ecommerce_order`.`payment_status` = ?' .
+                ' AND `ecommerce_order`.`balance` > ?) ) ' .
                 ' ORDER BY `ecommerce_order`.`created` DESC'
         );
         expect($parameters)->toBe([
@@ -246,29 +247,29 @@ it('builds a term for every payment position', function (
 })->with([
     'paid' => [
         PaymentPosition::Paid,
-        '`ecommerce_order`.`payment_status` = ?' .
-        ' AND COALESCE(`ecommerce_order`.`balance`, 0) = ?',
+        '(`ecommerce_order`.`payment_status` = ?' .
+        ' AND COALESCE(`ecommerce_order`.`balance`, 0) = ?)',
         ['paid', 0],
     ],
     'to give back' => [
         PaymentPosition::ToGiveBack,
-        '`ecommerce_order`.`payment_status` = ?' .
-        ' AND `ecommerce_order`.`balance` < ?',
+        '(`ecommerce_order`.`payment_status` = ?' .
+        ' AND `ecommerce_order`.`balance` < ?)',
         ['paid', 0],
     ],
     'refunded' => [
         PaymentPosition::Refunded,
-        '`ecommerce_order`.`payment_status` = ?',
+        '(`ecommerce_order`.`payment_status` = ?)',
         ['refunded'],
     ],
     'partially refunded' => [
         PaymentPosition::PartiallyRefunded,
-        '`ecommerce_order`.`payment_status` = ?',
+        '(`ecommerce_order`.`payment_status` = ?)',
         ['partially_refunded'],
     ],
     'not paid' => [
         PaymentPosition::NotPaid,
-        '`ecommerce_order`.`payment_status` IN (?, ?, ?)',
+        '(`ecommerce_order`.`payment_status` IN (?, ?, ?))',
         ['failed', 'canceled', 'expired'],
     ],
 ]);

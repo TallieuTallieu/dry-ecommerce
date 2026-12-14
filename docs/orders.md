@@ -549,6 +549,12 @@ scopes. A paid order whose balance is `NULL` counts as Paid, and an unknown
 status as Open, as the order reads them. `owing()` and `toGiveBack()` stay
 the raw balance filters, for every status.
 
+Only the paid positions (Paid, Balance due, To give back) compare the
+balance, which is indexed. `payment_status` has no index of its own, so a
+group that names Open, Refunded, Partially refunded or Not paid reads every
+placed order. That is fine for a shop's order count; a shop with far more
+orders adds an index on `payment_status` in a revision of its own.
+
 ## Figures over a period
 
 `Tnt\Ecommerce\Order\OrderStats` counts and adds up placed orders over a

@@ -450,6 +450,8 @@ it(
     function (): void {
         $order = new InMemoryOrder();
         $order->total = 12000;
+        // 120 − (100 − 10 − 5), as the ledger writes it with the status.
+        $order->balance = 3500;
         $order->payment_status = PaymentStatus::Paid->value;
         $order->entries = [
             ledgerEntry(EntryKind::Captured, ['amount' => 10000]),
@@ -462,12 +464,25 @@ it(
             'Paid' => '€ 100,00',
             'Credited' => '€ 5,00',
             'Refunded' => '€ 10,00',
-            // 120 − (100 − 10 − 5), computed while the column is NULL.
             'Balance' => 'To come in € 35,00',
-            // The position reads the stored column, as the filter does: a
-            // paid order the ledger never balanced counts as Paid.
-            'Position' => 'Paid',
+            'Position' => 'Balance due',
         ]);
+    }
+);
+
+it(
+    'computes the balance of an order the ledger has not touched, and calls it open',
+    function (): void {
+        // A placed order before its first payment: the column is NULL, so
+        // the balance line computes it; the position reads the status.
+        // A paid order always has the column: the ledger writes it before
+        // the status.
+        $order = new InMemoryOrder();
+        $order->total = 12000;
+        $order->payment_status = PaymentStatus::Pending->value;
+
+        expect(summaryLines($order)['Balance'])->toBe('To come in € 120,00');
+        expect(summaryLines($order)['Position'])->toBe('Open');
     }
 );
 

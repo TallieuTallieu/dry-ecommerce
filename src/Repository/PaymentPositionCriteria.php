@@ -13,8 +13,11 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
 /**
  * Orders in any of the given payment positions, as one bracketed OR group.
  * dry-dbi's groups do not nest, so a position that pairs the status with the
- * balance is one raw term: `status = 'paid' AND balance > 0` binds tighter
- * than the ORs around it. Mirrors {@see PaymentPosition::of()}: a paid order
+ * balance is one raw term, in brackets of its own:
+ * `(status = 'paid' AND balance > 0)` reads the same whatever an edit puts
+ * beside it. The brackets wrap the column and the value rather than the whole
+ * condition, so MySQL still sees a plain comparison on the balance index.
+ * Mirrors {@see PaymentPosition::of()}: a paid order
  * whose balance is NULL counts as Paid, and a status the enum does not know
  * (NULL, a legacy '') counts as Open, as `Order::getPaymentStatus()` reads it.
  *
@@ -53,18 +56,24 @@ final class PaymentPositionCriteria implements CriteriaInterface
                     $balance
                 );
 
-                $queryBuilder->where($field, $operator, $value, 'OR');
+                $queryBuilder->where(
+                    new Raw('(' . $field->getValue(), $field->getBindings()),
+                    $operator,
+                    new Raw($value->getValue() . ')', $value->getBindings()),
+                    'OR'
+                );
             }
         }, 'AND');
     }
 
     /**
-     * One position as a `field operator value` condition.
+     * One position as a `field operator value` condition, unbracketed;
+     * {@see apply()} adds the brackets.
      *
      * @param PaymentPosition $position
      * @param string $status The qualified status column
      * @param string $balance The qualified balance column
-     * @return array{0: Raw, 1: string, 2: Raw|string|int}
+     * @return array{0: Raw, 1: string, 2: Raw}
      */
     private static function term(
         PaymentPosition $position,
@@ -92,27 +101,27 @@ final class PaymentPositionCriteria implements CriteriaInterface
                     $paid,
                 ]),
                 '=',
-                0,
+                self::value(0),
             ],
             PaymentPosition::BalanceDue => [
                 new Raw($status . ' = ? AND ' . $balance, [$paid]),
                 '>',
-                0,
+                self::value(0),
             ],
             PaymentPosition::ToGiveBack => [
                 new Raw($status . ' = ? AND ' . $balance, [$paid]),
                 '<',
-                0,
+                self::value(0),
             ],
             PaymentPosition::Refunded => [
                 new Raw($status),
                 '=',
-                PaymentStatus::Refunded->value,
+                self::value(PaymentStatus::Refunded->value),
             ],
             PaymentPosition::PartiallyRefunded => [
                 new Raw($status),
                 '=',
-                PaymentStatus::PartiallyRefunded->value,
+                self::value(PaymentStatus::PartiallyRefunded->value),
             ],
             PaymentPosition::NotPaid => [
                 new Raw($status),
@@ -124,6 +133,17 @@ final class PaymentPositionCriteria implements CriteriaInterface
                 ]),
             ],
         };
+    }
+
+    /**
+     * One bound value.
+     *
+     * @param string|int $value
+     * @return Raw
+     */
+    private static function value(string|int $value): Raw
+    {
+        return new Raw('?', [$value]);
     }
 
     /**
