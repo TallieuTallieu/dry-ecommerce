@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 /*
- * The read-only ledger screen: bound, never registered, and unable to write.
+ * The read-only ledger screen: bound, never registered, unable to write, and
+ * what its rows say.
  *
  * Runs without a booted dry admin, so it checks what the provider binds and
  * what the manager is made of — not how the admin renders it. That nothing
@@ -11,18 +12,31 @@ declare(strict_types=1);
  * the host's app/configuration/admin.inc.php.
  */
 
+use dry\admin\component\Group;
+use dry\admin\component\StringView;
+use dry\admin\component\Summary;
 use dry\admin\Portal;
 use dry\orm\action\Delete;
 use dry\orm\action\DeleteAll;
 use dry\orm\action\Edit;
 use dry\orm\action\MultiDelete;
+use dry\orm\component\InlineManager;
+use dry\orm\component\Pagination;
+use dry\orm\component\Search;
+use dry\orm\IndexRow;
 use Oak\Config\Repository;
 use Oak\Contracts\Config\RepositoryInterface;
+use Tests\Support\InMemoryOrder;
 use Tests\Support\WebContainer;
+use Tnt\Ecommerce\Admin\LedgerIndex;
 use Tnt\Ecommerce\Admin\LedgerManager;
+use Tnt\Ecommerce\Admin\PaymentGrouping;
 use Tnt\Ecommerce\Contracts\LedgerPortalInterface;
 use Tnt\Ecommerce\EcommerceServiceProvider;
 use Tnt\Ecommerce\Model\PaymentEntry;
+use Tnt\Ecommerce\Payment\EntryKind;
+use Tnt\Ecommerce\Payment\PaymentDashboard;
+use Tnt\Ecommerce\Payment\PaymentStatus;
 
 it(
     'binds the ledger portal to a portal holding the ledger manager',
@@ -58,39 +72,463 @@ it('offers nothing that writes', function (): void {
     }
 });
 
+/**
+ * An unsaved ledger entry; Mollie's, on its payment `tr_1`, unless told
+ * otherwise.
+ *
+ * @param array<string, mixed> $fields
+ */
+function ledgerEntry(EntryKind $kind, array $fields = []): PaymentEntry
+{
+    $entry = new PaymentEntry();
+    $entry->provider = 'mollie';
+    $entry->payment_id = 'tr_1';
+    $entry->kind = $kind->value;
+
+    foreach ($fields as $field => $value) {
+        $entry->$field = $value;
+    }
+
+    return $entry;
+}
+
+/**
+ * The fields of the manager's StringView columns, in order.
+ *
+ * @return list<string>
+ */
+function ledgerColumns(LedgerManager $manager): array
+{
+    $fields = [];
+
+    foreach ($manager->index->components as $component) {
+        if ($component instanceof StringView) {
+            $fields[] = $component->field;
+        }
+    }
+
+    return $fields;
+}
+
+afterEach(function (): void {
+    PaymentDashboard::forget('mollie');
+});
+
+it('writes cents as euros', function (): void {
+    expect(LedgerManager::euros(21199))->toBe('€ 211,99');
+    expect(LedgerManager::euros(5))->toBe('€ 0,05');
+    expect(LedgerManager::euros(0))->toBe('€ 0,00');
+    expect(LedgerManager::euros(-2000))->toBe('−€ 20,00');
+    expect(LedgerManager::euros(123456789))->toBe('€ 1.234.567,89');
+    expect(LedgerManager::euros(PHP_INT_MIN))->toBe(
+        '−€ 92.233.720.368.547.758,08'
+    );
+});
+
 it(
-    'shows an amount in units and nothing for an entry without one',
+    'reads a money entry as a sentence, signed the way the money went',
     function (): void {
-        $entry = new PaymentEntry();
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::Captured, [
+                    'amount' => 21199,
+                    'method' => 'bancontact',
+                ])
+            )
+        )->toBe('Received € 211,99 · Bancontact');
 
-        $entry->amount = -1225;
-        expect(LedgerManager::amount($entry))->toBe('-12.25');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::Captured, [
+                    'amount' => 1250,
+                    'method' => 'creditcard',
+                    'card_label' => 'Mastercard',
+                ])
+            )
+        )->toBe('Received € 12,50 · Creditcard · Mastercard');
 
-        $entry->amount = null;
-        expect(LedgerManager::amount($entry))->toBe('');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::Captured, ['amount' => 0])
+            )
+        )->toBe('Received € 0,00');
+
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::Refunded, ['amount' => 2000])
+            )
+        )->toBe('Refunded −€ 20,00');
+
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::RefundReversed, ['amount' => 2000])
+            )
+        )->toBe('Refund reversed € 20,00');
+
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::Chargeback, ['amount' => 21199])
+            )
+        )->toBe('Charged back −€ 211,99');
+
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::ChargebackReversed, ['amount' => 21199])
+            )
+        )->toBe('Chargeback reversed € 211,99');
+    }
+);
+
+it('reads the entries around the money', function (): void {
+    expect(LedgerManager::entry(ledgerEntry(EntryKind::AttemptStarted)))->toBe(
+        'Attempt started'
+    );
+
+    expect(
+        LedgerManager::entry(
+            ledgerEntry(EntryKind::StatusReported, ['status' => 'paid'])
+        )
+    )->toBe('Mollie reported: Paid');
+
+    expect(
+        LedgerManager::entry(
+            ledgerEntry(EntryKind::StatusReported, [
+                'status' => 'partially_refunded',
+            ])
+        )
+    )->toBe('Mollie reported: Partially refunded');
+
+    expect(
+        LedgerManager::entry(
+            ledgerEntry(EntryKind::StatusReported, ['status' => null])
+        )
+    )->toBe('Mollie reported a status');
+
+    expect(LedgerManager::entry(ledgerEntry(EntryKind::UnknownPayment)))->toBe(
+        'Unknown payment id'
+    );
+});
+
+it(
+    'has words for every kind, an amount for every one that moves money',
+    function (): void {
+        foreach (EntryKind::cases() as $kind) {
+            $sentence = LedgerManager::entry(
+                ledgerEntry($kind, ['amount' => 100])
+            );
+
+            expect($sentence)->not->toBe('');
+            expect(str_contains($sentence, '€ 1,00'))->toBe(
+                $kind->movesMoney()
+            );
+        }
+    }
+);
+
+it(
+    'mutes the attempt and the reported statuses, never money',
+    function (): void {
+        foreach (EntryKind::cases() as $kind) {
+            expect(LedgerManager::quiet(ledgerEntry($kind)))->toBe(
+                in_array(
+                    $kind,
+                    [EntryKind::AttemptStarted, EntryKind::StatusReported],
+                    true
+                )
+            );
+        }
+    }
+);
+
+it('shows a reference only when it is not the payment id', function (): void {
+    expect(
+        LedgerManager::reference(
+            ledgerEntry(EntryKind::Captured, ['reference' => 'tr_1'])
+        )
+    )->toBeNull();
+
+    expect(
+        LedgerManager::reference(
+            ledgerEntry(EntryKind::AttemptStarted, ['reference' => null])
+        )
+    )->toBeNull();
+
+    expect(
+        LedgerManager::reference(
+            ledgerEntry(EntryKind::Refunded, ['reference' => 're_1'])
+        )
+    )->toBe('re_1');
+});
+
+it(
+    'links no provider to a dashboard until one is registered',
+    function (): void {
+        expect(PaymentDashboard::url('mollie', 'tr_1'))->toBeNull();
+
+        PaymentDashboard::register(
+            'mollie',
+            static fn(
+                string $id
+            ): string => 'https://my.mollie.com/dashboard/payments/' . $id
+        );
+
+        expect(PaymentDashboard::url('mollie', 'tr_1'))->toBe(
+            'https://my.mollie.com/dashboard/payments/tr_1'
+        );
+        expect(PaymentDashboard::url('mollie', ''))->toBeNull();
+        expect(PaymentDashboard::url('stripe', 'pi_1'))->toBeNull();
+
+        PaymentDashboard::forget('mollie');
+
+        expect(PaymentDashboard::url('mollie', 'tr_1'))->toBeNull();
+    }
+);
+
+it('treats a link that answers nothing as none', function (): void {
+    PaymentDashboard::register('mollie', static fn(string $id): string => '');
+
+    expect(PaymentDashboard::url('mollie', 'tr_1'))->toBeNull();
+});
+
+it(
+    'links a payment to its dashboard once, on its first entry',
+    function (): void {
+        PaymentDashboard::register(
+            'mollie',
+            static fn(string $id): string => 'https://dashboard.test/' . $id
+        );
+
+        foreach (EntryKind::cases() as $kind) {
+            $first = in_array(
+                $kind,
+                [EntryKind::AttemptStarted, EntryKind::UnknownPayment],
+                true
+            );
+
+            expect(LedgerManager::dashboard(ledgerEntry($kind)))->toBe(
+                $first ? 'https://dashboard.test/tr_1' : null
+            );
+        }
+    }
+);
+
+it(
+    'groups the entries per payment, the newest payment first',
+    function (): void {
+        $grouping = (new LedgerManager())->index->group_by;
+
+        expect($grouping)->toBeInstanceOf(PaymentGrouping::class);
+        /** @var PaymentGrouping $grouping */
+        expect($grouping->field)->toBe('payment_id');
+
+        $entry = ledgerEntry(EntryKind::AttemptStarted);
+
+        expect($grouping->label($grouping->group_key($entry)))->toBe(
+            'Mollie · tr_1'
+        );
+        expect($grouping->group_note())->toBe('Grouped by payment');
+        expect($grouping->group_order_by(new LedgerManager()))->toBe(
+            '(SELECT MIN(`started`.`id`) FROM `ecommerce_payment_entry` AS `started`' .
+                ' WHERE `started`.`provider` = `ecommerce_payment_entry`.`provider`' .
+                ' AND `started`.`payment_id` = `ecommerce_payment_entry`.`payment_id`)' .
+                ' DESC, `ecommerce_payment_entry`.`payment_id` ASC'
+        );
+    }
+);
+
+it('tells each row whether it is quiet', function (): void {
+    $index = (new LedgerManager())->index;
+
+    expect($index->field_to_row_class)->toBe([
+        LedgerIndex::QUIET,
+        IndexRow::STYLE_DISABLED,
+        null,
+    ]);
+    expect(
+        $index->get_row_json_data(ledgerEntry(EntryKind::AttemptStarted))
+    )->toHaveKey(LedgerIndex::QUIET, true);
+    expect(
+        $index->get_row_json_data(
+            ledgerEntry(EntryKind::Captured, ['amount' => 100])
+        )
+    )->toHaveKey(LedgerIndex::QUIET, false);
+});
+
+it(
+    'shows the order, a search box and pages in the stand-alone module',
+    function (): void {
+        $manager = new LedgerManager();
+
+        expect(ledgerColumns($manager))->toBe(['order', 'kind']);
+        expect($manager->index->paginator)->not->toBeNull();
+        expect($manager->index->searcher)->not->toBeNull();
+        expect($manager->header[0])->toBeInstanceOf(Search::class);
+        expect($manager->footer[0])->toBeInstanceOf(Pagination::class);
+    }
+);
+
+it(
+    'drops the order, the search box and the pages on an order\'s page',
+    function (): void {
+        $inline = LedgerManager::onOrder();
+        $manager = $inline->manager_to_inline;
+
+        expect($manager)->toBeInstanceOf(LedgerManager::class);
+        assert($manager instanceof LedgerManager);
+        expect($inline->restrict_by_foreign_key)->toBe('order');
+        expect(ledgerColumns($manager))->toBe(['kind']);
+        expect($manager->index->paginator)->toBeNull();
+        expect($manager->header)->toBe([]);
+        expect($manager->footer)->toBe([]);
+    }
+);
+
+it(
+    'keeps the stand-alone look when inlined by hand rather than through onOrder()',
+    function (): void {
+        $manager = new LedgerManager();
+        InlineManager::create($manager)->set_foreign_key('order');
+        $manager->preprocess_request();
+
+        expect(ledgerColumns($manager))->toBe(['order', 'kind']);
+        expect($manager->index->paginator)->not->toBeNull();
     }
 );
 
 it('shows no order for an entry filed under none', function (): void {
-    $entry = new PaymentEntry();
+    $entry = ledgerEntry(EntryKind::UnknownPayment);
     $entry->order = null;
 
-    expect(LedgerManager::order($entry))->toBe('');
+    expect(LedgerManager::order($entry))->toBeNull();
 });
 
 it(
     'shows how a capture was paid, and nothing without a method',
     function (): void {
-        $entry = new PaymentEntry();
+        $entry = ledgerEntry(EntryKind::Captured);
 
         $entry->method = 'creditcard';
         $entry->card_label = 'Mastercard';
-        expect(LedgerManager::method($entry))->toBe('creditcard · Mastercard');
+        expect(LedgerManager::method($entry))->toBe('Creditcard · Mastercard');
 
         $entry->card_label = null;
-        expect(LedgerManager::method($entry))->toBe('creditcard');
+        expect(LedgerManager::method($entry))->toBe('Creditcard');
 
         $entry->method = null;
-        expect(LedgerManager::method($entry))->toBe('');
+        expect(LedgerManager::method($entry))->toBeNull();
     }
 );
+
+/**
+ * The summary's lines, label => text, read for one order.
+ *
+ * @return array<string, string|null>
+ */
+function summaryLines(InMemoryOrder $order): array
+{
+    $group = LedgerManager::summary();
+    $summary = $group->components[0];
+
+    expect($summary)->toBeInstanceOf(Summary::class);
+    assert($summary instanceof Summary);
+
+    $lines = [];
+
+    foreach ([...$summary->rows, $summary->total] as $line) {
+        assert($line !== null && $line['value'] !== null);
+        $lines[$line['label']] = $line['value']($order);
+    }
+
+    return $lines;
+}
+
+it(
+    'sums an order\'s money above the ledger: paid, credited, refunded and the balance they leave',
+    function (): void {
+        $order = new InMemoryOrder();
+        $order->total = 12000;
+        $order->payment_status = PaymentStatus::Paid->value;
+        $order->entries = [
+            ledgerEntry(EntryKind::Captured, ['amount' => 10000]),
+            ledgerEntry(EntryKind::Refunded, ['amount' => 1000]),
+            ledgerEntry(EntryKind::Credited, ['amount' => 500]),
+        ];
+
+        expect(summaryLines($order))->toBe([
+            'Total' => '€ 120,00',
+            'Paid' => '€ 100,00',
+            'Credited' => '€ 5,00',
+            'Refunded' => '€ 10,00',
+            // 120 − (100 − 10 − 5), computed while the column is NULL.
+            'Balance' => 'To come in € 35,00',
+        ]);
+    }
+);
+
+it('reads the stored balance when the ledger wrote one', function (): void {
+    $order = new InMemoryOrder();
+    $order->total = 8000;
+    $order->balance = -2000;
+    $order->payment_status = PaymentStatus::Paid->value;
+    $order->entries = [ledgerEntry(EntryKind::Captured, ['amount' => 10000])];
+
+    expect(summaryLines($order)['Balance'])->toBe('To give back € 20,00');
+});
+
+it('words a balance by its sign, never as balance due', function (): void {
+    foreach ([PaymentStatus::Pending, PaymentStatus::Paid] as $status) {
+        expect(LedgerManager::balance(2000, $status))->toBe(
+            'To come in € 20,00'
+        );
+        expect(LedgerManager::balance(-2000, $status))->toBe(
+            'To give back € 20,00'
+        );
+        expect(LedgerManager::balance(0, $status))->toBe('€ 0,00');
+    }
+});
+
+it(
+    'gives the bare figure where the balance means nothing to come in',
+    function (PaymentStatus $status): void {
+        // A refund on an unchanged total raises the balance: a refunded
+        // order would read "To come in" its whole total.
+        expect(LedgerManager::balance(12000, $status))->toBe('€ 120,00');
+        expect(LedgerManager::balance(-2000, $status))->toBe('−€ 20,00');
+        expect(LedgerManager::balance(0, $status))->toBe('€ 0,00');
+    }
+)->with([
+    'partially refunded' => [PaymentStatus::PartiallyRefunded],
+    'refunded' => [PaymentStatus::Refunded],
+    'failed' => [PaymentStatus::Failed],
+    'canceled' => [PaymentStatus::Canceled],
+    'expired' => [PaymentStatus::Expired],
+]);
+
+it('sums a fully refunded order without calling it owed', function (): void {
+    $order = new InMemoryOrder();
+    $order->total = 12000;
+    $order->payment_status = PaymentStatus::Refunded->value;
+    $order->entries = [
+        ledgerEntry(EntryKind::Captured, ['amount' => 12000]),
+        ledgerEntry(EntryKind::Refunded, ['amount' => 12000]),
+    ];
+
+    expect(summaryLines($order)['Balance'])->toBe('€ 120,00');
+});
+
+it('titles the summary as the balance it ends on', function (): void {
+    $group = LedgerManager::summary();
+
+    expect($group)->toBeInstanceOf(Group::class);
+    expect($group->title)->toBe('Balance');
+});
+
+it('leaves every line empty for a row that is no order', function (): void {
+    $summary = LedgerManager::summary()->components[0];
+    assert($summary instanceof Summary);
+
+    foreach ([...$summary->rows, $summary->total] as $line) {
+        assert($line !== null && $line['value'] !== null);
+        expect($line['value'](new stdClass()))->toBeNull();
+    }
+});

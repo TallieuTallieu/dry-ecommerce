@@ -25,27 +25,111 @@ asks for the portal never builds it.
 
 ## The Ledger
 
-A flat list, newest first, 25 to a page. The columns:
+The entries under a heading per payment (`Mollie · tr_WDqYK6vllg`, and how
+many entries it holds), the newest payment first, its entries oldest first: a
+payment reads top-down as what happened to it. The footer says
+`Grouped by payment` and counts the entries. The columns:
 
-| Column     | Shows                                                                  |
-| ---------- | ---------------------------------------------------------------------- |
-| Created    | Date and time the entry was written.                                   |
-| Order      | The order's row id, and its public reference (`order_id`) once placed. |
-| Provider   | `PaymentInterface::provider()`.                                        |
-| Payment id | The provider's id for the attempt, with a copy button.                 |
-| Kind       | The `EntryKind`.                                                       |
-| Status     | The reported status, on a `status_reported` entry.                     |
-| Amount     | `Money::toDecimal()` of the cents. Empty on an entry that moves none.  |
-| Reference  | The provider's own id for a money movement.                            |
-| Method     | How a capture was paid, and the card's brand when there is one.        |
+| Column  | Shows                                                                                                                            |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Created | Date and time the entry was written.                                                                                             |
+| Order   | The order's row id, and its public reference (`order_id`) once placed. Only in the stand-alone module.                           |
+| Entry   | What the entry records, as a sentence (below). Under it, the provider's reference for a movement, when it is not the payment id. |
+
+| Kind                  | Reads                                                         |
+| --------------------- | ------------------------------------------------------------- |
+| `attempt_started`     | Attempt started, with a link to the provider's dashboard      |
+| `status_reported`     | Mollie reported: Paid                                         |
+| `captured`            | Received € 211,99 · Bancontact (the method, and a card brand) |
+| `refunded`            | Refunded −€ 20,00                                             |
+| `refund_reversed`     | Refund reversed € 20,00                                       |
+| `chargeback`          | Charged back −€ 211,99                                        |
+| `chargeback_reversed` | Chargeback reversed € 211,99                                  |
+| `unknown_payment`     | Unknown payment id, with a link to the provider's dashboard   |
+
+An amount is in euros, negative where the money went back to the customer. A
+kind added later reads as its own name, with its amount if it moves money.
+The attempt and the reported statuses are muted, so the money stands out. An
+empty cell reads `-`. The view popup still shows every column as stored.
 
 The search box matches the payment id, the reference, the order's row id and
-its public reference.
+its public reference. 25 entries to a page; dry's page links carry a count
+of their own beside the footer's.
+
+**On an order's page**, inline it through `LedgerManager::onOrder()`: the
+order's entries only, without the Order column, the search box and the pages.
+Every row names the same order, and an order's entries fit on one screen.
+
+```php
+LedgerManager::onOrder()->set_title('Payments');
+```
+
+`onOrder()` is `InlineManager::create(new LedgerManager())->set_foreign_key('order')`
+with the trimming done up front. Inlining `new LedgerManager()` by hand keeps
+the stand-alone module's look.
 
 **It cannot write.** The ledger is append-only and `PaymentLedger` is its one
 writer (see [Payment](payment.md#the-ledger)). So the manager has no create,
 delete or multi-delete action. A row opens in an `action\Edit` with
 `'readonly' => true`: a view-only popup, whose save dry's API refuses.
+
+### A link to the provider's dashboard
+
+The package names no provider, so it links no payment until told where a
+provider shows one. `Tnt\Ecommerce\Payment\PaymentDashboard` holds a link per
+provider, keyed like `PaymentInterface::provider()`. Register it once per
+request, before the admin renders: a gateway package from its service
+provider's `boot()`, or a project from `app/configuration/admin.inc.php`
+beside the Ledger's own line:
+
+```php
+use Tnt\Ecommerce\Payment\PaymentDashboard;
+
+PaymentDashboard::register(
+    'mollie',
+    static fn(
+        string $paymentId
+    ): string => 'https://my.mollie.com/dashboard/payments/' .
+        rawurlencode($paymentId)
+);
+```
+
+`PaymentDashboard::url($provider, $paymentId)` answers the URL, or `null` for
+a provider nobody registered; `forget($provider)` unlinks it again. The
+Ledger shows the link once per payment, beside its first entry.
+
+### The payment summary
+
+`LedgerManager::summary()` is a form group for an order's own Payments page,
+above the inlined Ledger: the order's money at a glance. The order manager is
+the shop's, so the shop places it:
+
+```php
+use Tnt\Ecommerce\Admin\LedgerManager;
+
+$this->add_subpage(
+    action\SubPage::create('payments', 'Payments', [
+        LedgerManager::summary(),
+        LedgerManager::onOrder()->set_title('Payments'),
+    ])
+);
+```
+
+| Line     | Shows                                                                         |
+| -------- | ----------------------------------------------------------------------------- |
+| Total    | The order's frozen total.                                                     |
+| Paid     | `getPaid()`: the money captured.                                              |
+| Credited | `getCredited()`: given back other than by a refund, a code say.               |
+| Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.             |
+| Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00. |
+
+The balance gets words only while it means money to come in or give back: a
+pending order (its whole total) and a paid one (the difference a change of
+the total left). Any other status shows the bare figure: a refund on an
+unchanged total raises the balance, so a refunded order would read as owing
+its whole total. It never says "balance due", which is a paid order's payment
+position (see [Payment](payment.md#the-balance)).
+Amounts are euros, as the Ledger writes them (`LedgerManager::euros()`).
 
 ## Coupons
 
