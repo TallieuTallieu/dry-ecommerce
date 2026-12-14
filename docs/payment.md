@@ -140,20 +140,27 @@ project turns it on.
 ## The balance
 
 `ecommerce_order.balance` holds the order's frozen total less the money it
-kept, in signed cents:
+kept, in signed cents. A [canceled order](#a-canceled-order) owes nothing,
+so its balance is 0 less the money it kept:
 
-| Balance | Means                                                                |
-| ------- | -------------------------------------------------------------------- |
-| `> 0`   | Still owed: nothing paid yet, a refund, or a total raised after pay. |
-| `0`     | Settled.                                                             |
-| `< 0`   | To give back: the total came down after payment, or paid twice.      |
+| Order    | Balance        |
+| -------- | -------------- |
+| placed   | `total − net`  |
+| canceled | `0 − net`      |
+| draft    | `NULL` (below) |
+
+| Balance | Means                                                                                 |
+| ------- | ------------------------------------------------------------------------------------- |
+| `> 0`   | Still owed: nothing paid yet, a refund, or a total raised after pay.                  |
+| `0`     | Settled.                                                                              |
+| `< 0`   | To give back: the total came down after payment, paid twice, or the shop canceled it. |
 
 It is stored, not summed, so "orders still owing" is one indexed filter
 rather than a ledger sum per row:
 
 ```php
 OrderRepository::create()->placed()->owing(); // balance > 0
-OrderRepository::create()->placed()->toGiveBack(); // balance < 0
+OrderRepository::create()->placed()->toGiveBack(); // balance < 0, canceled too
 $order->getBalance();
 $order->getOutstanding(); // max(0, balance)
 ```
@@ -186,8 +193,10 @@ whether that is a problem is the shop's call, not the status's. The next
 refunds rather than the balance, money short of a raised total never reads as
 refunded.
 
-`getBalance()` reads the column, and computes `total − net` from the entries
-while it is still `NULL`: a draft, or an order the ledger has not touched.
+`getBalance()` reads the column, and computes it from the entries
+(`balanceFromEntries()`: `total − net`, or `0 − net` once canceled) while it
+is still `NULL`: a draft, or an order the ledger has not touched.
+`rebalance()` writes that same figure.
 The filters skip `NULL` rows. The revision that adds the column fills it for
 every existing order from its entries.
 
@@ -195,7 +204,8 @@ every existing order from its entries.
 
 The payment status says what happened to the payment, and stays `paid` when a
 change of the total moves the balance. Staff need both in one word: the
-order's **payment position**.
+order's **payment position**. A canceled order's position is Canceled,
+whatever its money.
 
 ```php
 use Tnt\Ecommerce\Payment\PaymentPosition;
@@ -204,15 +214,20 @@ $order->getPaymentPosition(); // PaymentPosition::BalanceDue, say
 $order->getPaymentPosition()->label(); // 'Balance due'
 ```
 
-| Status                          | Balance | Position           |
-| ------------------------------- | ------- | ------------------ |
-| `pending`                       | any     | Open               |
-| `paid`                          | `0`     | Paid               |
-| `paid`                          | `> 0`   | Balance due        |
-| `paid`                          | `< 0`   | To give back       |
-| `partially_refunded`            | any     | Partially refunded |
-| `refunded`                      | any     | Refunded           |
-| `failed`, `canceled`, `expired` | any     | Not paid           |
+| State    | Status                          | Balance | Position           |
+| -------- | ------------------------------- | ------- | ------------------ |
+| canceled | any                             | any     | Canceled           |
+| placed   | `pending`                       | any     | Open               |
+| placed   | `paid`                          | `0`     | Paid               |
+| placed   | `paid`                          | `> 0`   | Balance due        |
+| placed   | `paid`                          | `< 0`   | To give back       |
+| placed   | `partially_refunded`            | any     | Partially refunded |
+| placed   | `refunded`                      | any     | Refunded           |
+| placed   | `failed`, `canceled`, `expired` | any     | Not paid           |
+
+The payment status `canceled` is the payment's (the customer canceled at the
+provider), not the order's: it reads Not paid. Only the order state
+`canceled` reads Canceled.
 
 Only a paid order reads the balance. A refund on an unchanged total raises
 it, so a partially refunded order would read as owing when nothing is; the
@@ -223,15 +238,55 @@ Paid.
 The position reads the stored balance, as
 [`withPaymentPosition()`](orders.md#filtering-by-payment-position) does, so a
 label and a list filter never disagree. `label()` gives the backend's
-English word and `style()` an `EnumView` label colour; `options()` gives
-both as `[value, label, style]` per position, for a list column or filter.
-A shop with a position of its own, such as canceled by the shop, wraps the
-enum rather than extending it.
+English word and `style()` an `EnumView` label colour (Canceled is
+`STYLE_LABEL_ERROR`, red); `options()` gives both as `[value, label, style]`
+per position, for a list column or filter. A shop with a position of its
+own wraps the enum rather than extending it.
+
+## A canceled order
+
+A shop that cancels an order ([Orders](orders.md#canceling-an-order)) ends
+what the customer owes: the order's total no longer counts, and its balance
+is 0 − net. The money kept is what the shop gives back.
+
+```php
+$ledger->cancel($order); // balance −net, position Canceled
+$ledger->credit($order, 10000, 'coupon', $code); // balance 0
+```
+
+€100 paid, then canceled:
+
+| After                                | Net | Balance | Status     | Position |
+| ------------------------------------ | --- | ------- | ---------- | -------- |
+| `cancel()`                           | 100 | −100    | `paid`     | Canceled |
+| `credit()` of €100 (a discount code) | 0   | 0       | `paid`     | Canceled |
+| or a refund of €100, once reported   | 0   | 0       | `refunded` | Canceled |
+| or a credit of €40                   | 60  | −60     | `paid`     | Canceled |
+
+- **The status does not move.** `cancel()` neither derives nor moves
+  `payment_status`; it dispatches `Canceled`, no payment event. The status
+  keeps saying what the payment did. A credit is no refund, so a canceled order credited back stays
+  `paid`; one refunded through the gateway reads `refunded`, as any order
+  would.
+- **Unpaid, it settles at once.** A canceled order nothing was captured on
+  reads 0. Money that still arrives after the cancel — a customer paying an
+  old checkout link — reads as to give back.
+- **Never bought.** Money arriving moves the status to `paid` but dispatches
+  no `Paid`: nothing redeems its coupon, releases its cart or fulfils it.
+  Refund events fire as for any order, since giving the money back is what
+  comes next.
+- **Every write keeps the rule.** `recompute()` and `rebalance()` both write
+  `0 − net` for a canceled order, so a later report or credit lands on it.
+- **Lists.** Every position other than Canceled leaves canceled orders out.
+  `toGiveBack()` reads the balance alone, so it lists the canceled orders
+  still holding money; `withPaymentPosition(Canceled)` narrows to them. See
+  [Orders](orders.md#finding-orders).
 
 ## Credits
 
 A shop can give money back other than through the gateway: a discount code
-worth what the order came down by, say. That is no refund. The order was paid
+worth what the order came down by, or worth what a
+[canceled order](#a-canceled-order) kept, say. That is no refund. The order was paid
 and stays paid, but the money kept is lower, and the balance must know it.
 
 ```php
@@ -329,7 +384,7 @@ changes**:
 
 | Status               | Event                      |
 | -------------------- | -------------------------- |
-| `paid`               | `Paid`                     |
+| `paid`               | `Paid`, not once canceled  |
 | `failed`             | `PaymentFailed`            |
 | `canceled`           | `PaymentCanceled`          |
 | `expired`            | `PaymentExpired`           |

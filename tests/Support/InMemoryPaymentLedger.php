@@ -7,13 +7,14 @@ namespace Tests\Support;
 use LogicException;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
+use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentLedger;
 
 /**
- * The production ledger over its three writes: entries land in memory, and on
+ * The production ledger over its four writes: entries land in memory, and on
  * the order when it keeps its own ({@see KeepsPaymentEntries}). Holds the
  * table's UNIQUE (`provider`, `kind`, `reference`) too, so a duplicate write
- * fails here the way it would in MySQL. `payment_status` and `balance` are
+ * fails here the way it would in MySQL. `payment_status`, `balance` and `state` are
  * kept per order row, so two orders with one id are two requests on the same
  * row.
  */
@@ -40,6 +41,14 @@ final class InMemoryPaymentLedger extends PaymentLedger
      * @var array<int|string, int>
      */
     public array $balances = [];
+
+    /**
+     * `state` as the ledger wrote it, per order row: what a cancel's
+     * compare-and-set tests.
+     *
+     * @var array<int|string, string>
+     */
+    public array $states = [];
 
     /**
      * @param PaymentEntry $entry
@@ -103,6 +112,34 @@ final class InMemoryPaymentLedger extends PaymentLedger
         $this->balances[
             $order->id ?? 'object ' . spl_object_id($order)
         ] = $balance;
+    }
+
+    /**
+     * The compare-and-set: a row this ledger has not canceled yet reads as
+     * placed — cancel() already refused a draft by its own copy.
+     *
+     * @param Order $order
+     * @param int $balance
+     * @return bool
+     */
+    protected function writeCancel(Order $order, int $balance): bool
+    {
+        $row = $order->id ?? 'object ' . spl_object_id($order);
+
+        if (
+            in_array(
+                $this->states[$row] ?? null,
+                [OrderState::Canceled->value, OrderState::Draft->value],
+                true
+            )
+        ) {
+            return false;
+        }
+
+        $this->states[$row] = OrderState::Canceled->value;
+        $this->balances[$row] = $balance;
+
+        return true;
     }
 
     /**

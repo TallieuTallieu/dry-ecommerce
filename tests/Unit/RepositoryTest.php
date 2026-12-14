@@ -133,6 +133,8 @@ it('filters orders on their balance', function (
 ): void {
     // sc-12652: still owing and to give back are one indexed comparison on
     // the stored balance; whether only paid orders count is the caller's.
+    // sc-12664: the balance alone, canceled orders too — a canceled order
+    // never owes, and one still holding money is to give back.
     $repository = OrderRepository::create()->placed();
     $repository->{$scope}();
 
@@ -159,6 +161,33 @@ it('filters orders on their balance', function (
     'still owing' => ['owing', '>'],
     'to give back' => ['toGiveBack', '<'],
 ]);
+
+it(
+    'lists canceled orders still holding money through to give back',
+    function (): void {
+        // sc-12664: canceledToGiveBack() is gone; the position narrows.
+        $repository = OrderRepository::create()->placed()->toGiveBack();
+        $repository->withPaymentPosition(PaymentPosition::Canceled);
+
+        $method = new ReflectionMethod(
+            Tnt\Dbi\Repository::class,
+            'createQueryBuilder'
+        );
+        $builder = $method->invoke($repository);
+        assert($builder instanceof Tnt\Dbi\QueryBuilder);
+
+        $builder->selectAll();
+        $builder->build();
+
+        expect($builder->getQuery())->toContain(
+            '`ecommerce_order`.`balance` < ?'
+        );
+        expect($builder->getQuery())->toContain(
+            '`ecommerce_order`.`state` = ?'
+        );
+        expect($builder->getParameters())->toContain('canceled');
+    }
+);
 
 /**
  * The SQL and bindings a placed() order query builds with the given
@@ -193,11 +222,12 @@ it('filters orders on one payment position', function (): void {
     expect($query)->toBe(
         'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
             ' WHERE `ecommerce_order`.`state` != ?' .
-            ' AND  ( (`ecommerce_order`.`payment_status` = ?' .
+            ' AND  ( (`ecommerce_order`.`state` != ?' .
+            ' AND `ecommerce_order`.`payment_status` = ?' .
             ' AND `ecommerce_order`.`balance` > ?) ) ' .
             ' ORDER BY `ecommerce_order`.`created` DESC'
     );
-    expect($parameters)->toBe(['draft', 'paid', 0]);
+    expect($parameters)->toBe(['draft', 'canceled', 'paid', 0]);
 });
 
 it(
@@ -212,21 +242,25 @@ it(
         expect($query)->toBe(
             'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
                 ' WHERE `ecommerce_order`.`state` != ?' .
-                ' AND  ( (`ecommerce_order`.`payment_status` IS NULL' .
+                ' AND  ( (`ecommerce_order`.`state` != ?' .
+                ' AND (`ecommerce_order`.`payment_status` IS NULL' .
                 ' OR `ecommerce_order`.`payment_status`' .
-                ' NOT IN (?, ?, ?, ?, ?, ?))' .
-                ' OR (`ecommerce_order`.`payment_status` = ?' .
+                ' NOT IN (?, ?, ?, ?, ?, ?)))' .
+                ' OR (`ecommerce_order`.`state` != ?' .
+                ' AND `ecommerce_order`.`payment_status` = ?' .
                 ' AND `ecommerce_order`.`balance` > ?) ) ' .
                 ' ORDER BY `ecommerce_order`.`created` DESC'
         );
         expect($parameters)->toBe([
             'draft',
+            'canceled',
             'paid',
             'failed',
             'canceled',
             'expired',
             'refunded',
             'partially_refunded',
+            'canceled',
             'paid',
             0,
         ]);
@@ -239,7 +273,8 @@ it('builds a term for every payment position', function (
     array $bindings
 ): void {
     // A paid order the ledger never balanced (NULL) counts as Paid, as
-    // PaymentPosition::of() reads it.
+    // PaymentPosition::of() reads it. sc-12664: a canceled order is in the
+    // Canceled position and in no other, whatever its status and balance.
     [$query, $parameters] = positionQuery($position);
 
     expect($query)->toContain(' ( ' . $condition . ' ) ');
@@ -247,30 +282,40 @@ it('builds a term for every payment position', function (
 })->with([
     'paid' => [
         PaymentPosition::Paid,
-        '(`ecommerce_order`.`payment_status` = ?' .
+        '(`ecommerce_order`.`state` != ?' .
+        ' AND `ecommerce_order`.`payment_status` = ?' .
         ' AND COALESCE(`ecommerce_order`.`balance`, 0) = ?)',
-        ['paid', 0],
+        ['canceled', 'paid', 0],
     ],
     'to give back' => [
         PaymentPosition::ToGiveBack,
-        '(`ecommerce_order`.`payment_status` = ?' .
+        '(`ecommerce_order`.`state` != ?' .
+        ' AND `ecommerce_order`.`payment_status` = ?' .
         ' AND `ecommerce_order`.`balance` < ?)',
-        ['paid', 0],
+        ['canceled', 'paid', 0],
     ],
     'refunded' => [
         PaymentPosition::Refunded,
-        '(`ecommerce_order`.`payment_status` = ?)',
-        ['refunded'],
+        '(`ecommerce_order`.`state` != ?' .
+        ' AND `ecommerce_order`.`payment_status` = ?)',
+        ['canceled', 'refunded'],
     ],
     'partially refunded' => [
         PaymentPosition::PartiallyRefunded,
-        '(`ecommerce_order`.`payment_status` = ?)',
-        ['partially_refunded'],
+        '(`ecommerce_order`.`state` != ?' .
+        ' AND `ecommerce_order`.`payment_status` = ?)',
+        ['canceled', 'partially_refunded'],
     ],
     'not paid' => [
         PaymentPosition::NotPaid,
-        '(`ecommerce_order`.`payment_status` IN (?, ?, ?))',
-        ['failed', 'canceled', 'expired'],
+        '(`ecommerce_order`.`state` != ?' .
+        ' AND `ecommerce_order`.`payment_status` IN (?, ?, ?))',
+        ['canceled', 'failed', 'canceled', 'expired'],
+    ],
+    'canceled' => [
+        PaymentPosition::Canceled,
+        '(`ecommerce_order`.`state` = ?)',
+        ['canceled'],
     ],
 ]);
 

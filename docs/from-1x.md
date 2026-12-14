@@ -188,8 +188,9 @@ non-null needs a look).
 
 ## Orders gained a lifecycle of their own
 
-New in 4.x, alongside the payment status: `ecommerce_order.state` is `draft`
-or `placed` (`OrderState`), and `ecommerce_order.customer` is **nullable** —
+New in 4.x, alongside the payment status: `ecommerce_order.state` is `draft`,
+`placed` or `canceled` (`OrderState`; see
+[canceling an order](orders.md#canceling-an-order)), and `ecommerce_order.customer` is **nullable** —
 a guest order carries no customer row at all, and the identity it was placed
 under lives on the order's own frozen columns as it always did.
 

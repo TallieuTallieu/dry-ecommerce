@@ -115,18 +115,20 @@ $this->add_subpage(
 );
 ```
 
-| Line     | Shows                                                                         |
-| -------- | ----------------------------------------------------------------------------- |
-| Total    | The order's frozen total.                                                     |
-| Paid     | `getPaid()`: the money captured.                                              |
-| Credited | `getCredited()`: given back other than by a refund, a code say.               |
-| Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.             |
-| Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00. |
-| Position | `getPaymentPosition()`: the payment position, under the balance.              |
+| Line     | Shows                                                                                           |
+| -------- | ----------------------------------------------------------------------------------------------- |
+| Total    | The order's frozen total.                                                                       |
+| Paid     | `getPaid()`: the money captured.                                                                |
+| Credited | `getCredited()`: given back other than by a refund, a code say.                                 |
+| Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.                               |
+| Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00.                   |
+| Position | `getPaymentPosition()`: the payment position, under the balance; Canceled for a canceled order. |
 
 The balance gets words only while it means money to come in or give back: a
-pending order (its whole total) and a paid one (the difference a change of
-the total left). Any other status shows the bare figure: a refund on an
+pending order (its whole total), a paid one (the difference a change of
+the total left) and a canceled one, whatever its status (the money it kept,
+since it owes nothing: "To give back € 120,00" until a credit or refund
+brings it to € 0,00). Any other status shows the bare figure: a refund on an
 unchanged total raises the balance, so a refunded order would read as owing
 its whole total. It never says "balance due", which is a paid order's payment
 position, shown on the line under it (see

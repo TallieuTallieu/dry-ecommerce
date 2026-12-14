@@ -19,13 +19,16 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
  * the period's comparison, never a query per bucket.
  *
  * Paid is {@see PaymentStatus::Paid} alone: a refunded order has given its
- * money back, and a partly refunded one is no longer worth its total.
+ * money back, and a partly refunded one is no longer worth its total. A
+ * canceled order ({@see OrderState::Canceled}) is not counted at all: it is
+ * worth nothing to the shop.
  *
- * A shop that leaves more orders out — ones it canceled, ones whose payment
- * failed — says so in `$scope`, a WHERE clause and its parameters:
+ * A shop that leaves more orders out — ones whose payment failed, its test
+ * orders — says so in `$scope`, a WHERE clause and its parameters. It only
+ * narrows: canceled orders cannot be counted back in.
  *
  * ```php
- * new OrderStats(fn() => ['`canceled` IS NULL']);
+ * new OrderStats(fn() => ['`payment_status` != ?', 'failed']);
  * ```
  *
  * @see docs/orders.md#figures-over-a-period

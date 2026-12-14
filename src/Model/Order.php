@@ -27,8 +27,8 @@ use Tnt\Ecommerce\Repository\PaymentEntryRepository;
 use Tnt\Ecommerce\Tax\PriceConvention;
 
 /**
- * An order, as stored in `ecommerce_order` — a draft being filled in, or a
- * placed one. Totals, identity and addresses are frozen onto the row at
+ * An order, as stored in `ecommerce_order` — a draft being filled in, a
+ * placed one, or one the shop canceled after placing it. Totals, identity and addresses are frozen onto the row at
  * placement rather than recomputed; {@see $customer} is the account link
  * (null for a guest), the frozen columns are what an invoice prints. Money
  * columns are integer cents. See docs/orders.md.
@@ -499,8 +499,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Draft or placed. A column this package cannot read — legacy `''`, or an
-     * unknown word — reads as {@see OrderState::Placed}: every order from
+     * Draft, placed or canceled. A column this package cannot read — legacy
+     * `''`, or an unknown word — reads as {@see OrderState::Placed}: every order from
      * before the state existed was a real one, exactly as
      * {@see getPaymentStatus()} reads legacy rows as the status that claims
      * nothing. See docs/orders.md.
@@ -517,7 +517,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
      * existing order again: placed, and either nothing was ever captured or
      * every cent captured went back. A €0 capture counts — a free order is
      * paid. The one spelling of that rule; place()'s own guard reads through
-     * it. A draft is placeable but not RE-placeable. See docs/orders.md.
+     * it. A draft is placeable but not RE-placeable, and a canceled order
+     * neither. See docs/orders.md.
      *
      * @return bool
      */
@@ -693,7 +694,24 @@ class Order extends Model implements OrderInterface, TotalingInterface
             return (int) $this->balance;
         }
 
-        return $this->getTotal() - $this->getNet();
+        return $this->balanceFromEntries();
+    }
+
+    /**
+     * The balance as the entries and the state say it, ignoring the stored
+     * column: the frozen total less net, or nothing less net once canceled —
+     * a canceled order owes nothing, so all it kept is to give back. What
+     * {@see \Tnt\Ecommerce\Payment\PaymentLedger::rebalance()} writes and
+     * {@see getBalance()} falls back on.
+     *
+     * @return int
+     */
+    public function balanceFromEntries(): int
+    {
+        $owed =
+            $this->getState() === OrderState::Canceled ? 0 : $this->getTotal();
+
+        return $owed - $this->getNet();
     }
 
     /**
@@ -707,8 +725,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Where the order's money stands for staff: its payment status, and for
-     * a paid order also its balance. Reads the stored balance, as
+     * Where the order's money stands for staff: canceled, else its payment
+     * status, and for a paid order also its balance. Reads the stored balance, as
      * {@see \Tnt\Ecommerce\Repository\OrderRepository::withPaymentPosition()}
      * does, so a label and a filter never disagree. See
      * docs/payment.md#where-the-money-stands.
@@ -719,7 +737,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
     {
         return PaymentPosition::of(
             $this->getPaymentStatus(),
-            $this->balance === null ? null : (int) $this->balance
+            $this->balance === null ? null : (int) $this->balance,
+            $this->getState()
         );
     }
 

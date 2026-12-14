@@ -168,7 +168,8 @@ interface CartInterface
     /**
      * Place an existing order — a draft, or a placed-but-unpaid one being
      * re-placed — from this cart. A paid order throws
-     * {@see \Tnt\Ecommerce\AlreadyPaid}. See docs/orders.md.
+     * {@see \Tnt\Ecommerce\AlreadyPaid}, a canceled one
+     * {@see \Tnt\Ecommerce\AlreadyCanceled}. See docs/orders.md.
      *
      * @param Order $order
      * @param CustomerInterface|null $customer Freezes identity when given;

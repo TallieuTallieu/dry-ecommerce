@@ -4,6 +4,7 @@ namespace Tnt\Ecommerce\Cart;
 
 use Closure;
 use Oak\Dispatcher\Facade\Dispatcher;
+use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartInterface;
@@ -515,6 +516,8 @@ class Cart implements CartInterface, TotalingInterface
      *
      * @throws AlreadyPaid If money already arrived for this order —
      *                     re-freezing it would rewrite what was paid for.
+     * @throws AlreadyCanceled If the shop canceled it: a new basket is a new
+     *                         order.
      */
     public function place(
         Order $order,
@@ -525,7 +528,12 @@ class Cart implements CartInterface, TotalingInterface
         // arrived — pay() only runs after placement), anything already placed
         // only while Order::isRePlaceable() says so. Loud rather than a
         // silent no-op — a shop about to re-freeze a paid order is about to
-        // lose an invoice.
+        // lose an invoice. A canceled order has its own refusal: a caller
+        // that catches AlreadyPaid shows the paid order, never a canceled one.
+        if ($order->getState() === OrderState::Canceled) {
+            throw AlreadyCanceled::order($order);
+        }
+
         if (
             $order->getState() !== OrderState::Draft &&
             !$order->isRePlaceable()

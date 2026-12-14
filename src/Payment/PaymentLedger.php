@@ -6,6 +6,7 @@ namespace Tnt\Ecommerce\Payment;
 
 use dry\db\Connection;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
+use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCanceled;
 use Tnt\Ecommerce\Events\Order\PaymentExpired;
@@ -14,9 +15,12 @@ use Tnt\Ecommerce\Events\Order\PaymentPartiallyRefunded;
 use Tnt\Ecommerce\Events\Order\PaymentRefunded;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
+use Tnt\Ecommerce\NotPlaced;
+use Tnt\Ecommerce\Order\OrderState;
 
 /**
- * The one writer of the payment ledger, of `payment_status` and of `balance`.
+ * The one writer of the payment ledger, of `payment_status` and of `balance`
+ * — and so of a cancel, which rewrites the balance.
  * A gateway reports; this compares the report with what is written, adds only
  * what is missing, and derives the order's status and balance from the
  * entries. See docs/payment.md.
@@ -275,6 +279,42 @@ class PaymentLedger
     }
 
     /**
+     * Cancel a placed order: its state becomes canceled and its balance is
+     * rewritten in the same write, since a canceled order owes nothing — all
+     * the money it kept reads as to give back. Dispatches {@see Canceled}
+     * once, from the call whose write canceled the order; canceling again,
+     * here or in another request, rewrites the balance alone. Moves no status
+     * and writes no money. Record what goes back next: a refund through the
+     * gateway, or {@see credit()} for a discount code. See
+     * docs/orders.md#canceling-an-order.
+     *
+     * @param Order $order
+     * @return void
+     *
+     * @throws NotPlaced For a draft.
+     */
+    public function cancel(Order $order): void
+    {
+        if ($order->getState() === OrderState::Draft) {
+            throw NotPlaced::order($order);
+        }
+
+        // The balance reads the state: set it first, and both land in one
+        // write — never a canceled order still owing its total.
+        $order->state = OrderState::Canceled->value;
+        $balance = $order->balanceFromEntries();
+        $order->balance = $balance;
+
+        if (!$this->writeCancel($order, $balance)) {
+            $this->writeBalance($order, $balance);
+
+            return;
+        }
+
+        $this->dispatcher->dispatch(Canceled::class, new Canceled($order));
+    }
+
+    /**
      * Record a webhook about a payment id no order's attempt carries.
      *
      * @param string $provider
@@ -303,17 +343,18 @@ class PaymentLedger
     }
 
     /**
-     * Write only the order's balance — its frozen total less the money kept —
-     * into `balance`. Neither derives nor moves the status, so call it after
-     * changing an order's total: the order stays paid while the balance says
-     * what is owed or to give back. See docs/payment.md#the-balance.
+     * Write only the order's balance — its frozen total less the money kept,
+     * or nothing less the money kept once canceled — into `balance`. Neither
+     * derives nor moves the status, so call it after changing an order's
+     * total: the order stays paid while the balance says what is owed or to
+     * give back. See docs/payment.md#the-balance.
      *
      * @param Order $order
      * @return void
      */
     public function rebalance(Order $order): void
     {
-        $balance = $order->getTotal() - $order->getNet();
+        $balance = $order->balanceFromEntries();
 
         $this->writeBalance($order, $balance);
         $order->balance = $balance;
@@ -431,6 +472,16 @@ class PaymentLedger
                 => PaymentPartiallyRefunded::class,
         };
 
+        // Money arriving does not make a canceled order bought: no Paid, so
+        // nothing fulfils it. Its balance already says the money is to give
+        // back. See docs/payment.md#a-canceled-order.
+        if (
+            $event === Paid::class &&
+            $order->getState() === OrderState::Canceled
+        ) {
+            return;
+        }
+
         if ($event !== null) {
             $this->dispatcher->dispatch($event, new $event($order));
         }
@@ -501,6 +552,32 @@ class PaymentLedger
             $balance,
             (int) $order->id
         );
+    }
+
+    /**
+     * Write the state canceled and the balance together, only while the row
+     * is neither canceled nor a draft — the same compare-and-set as
+     * {@see moveStatus()}, so of two requests canceling the same order only
+     * one cancels it. Columns alone rather than save(), for the reason
+     * {@see writeBalance()} gives. A test seam like {@see write()}.
+     *
+     * @param Order $order
+     * @param int $balance
+     * @return bool Whether this call canceled it
+     */
+    protected function writeCancel(Order $order, int $balance): bool
+    {
+        return Connection::get()->update_query(
+            'UPDATE `' .
+                Order::get_full_table_name() .
+                '` SET state = ?, balance = ? WHERE id = ?' .
+                " AND COALESCE(state, '') NOT IN (?, ?)",
+            OrderState::Canceled->value,
+            $balance,
+            (int) $order->id,
+            OrderState::Canceled->value,
+            OrderState::Draft->value
+        ) === 1;
     }
 
     /**

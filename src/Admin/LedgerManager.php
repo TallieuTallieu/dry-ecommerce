@@ -23,6 +23,7 @@ use dry\orm\sort\StaticSorter;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Money;
+use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
 use Tnt\Ecommerce\Payment\PaymentStatus;
@@ -184,7 +185,8 @@ class LedgerManager extends Manager
                     self::ofOrder(
                         static fn(Order $order): string => self::balance(
                             $order->getBalance(),
-                            $order->getPaymentStatus()
+                            $order->getPaymentStatus(),
+                            $order->getState()
                         )
                     )
                 )
@@ -200,7 +202,7 @@ class LedgerManager extends Manager
         ])
             ->set_title('Balance')
             ->set_description(
-                'The total less the money kept: paid, less what was refunded or credited. Above zero it is still to come in, below zero the shop gives it back.'
+                'The total less the money kept: paid, less what was refunded or credited. Above zero it is still to come in, below zero the shop gives it back. A canceled order owes nothing, so all the money it kept is to give back.'
             );
     }
 
@@ -220,26 +222,33 @@ class LedgerManager extends Manager
 
     /**
      * A balance in words while it means money to come in or give back: a
-     * pending order's whole total, a paid order's difference. "To come in
-     * € 20,00", "To give back € 20,00", or "€ 0,00" when settled. Any other
-     * status gets the bare figure: a refund on an unchanged total raises the
-     * balance, so a refunded order would read as owing its whole total. Not
-     * "Balance due": that is a paid order's payment position.
+     * pending order's whole total, a paid order's difference, a canceled
+     * order's money kept. "To come in € 20,00", "To give back € 20,00", or
+     * "€ 0,00" when settled. Any other status gets the bare figure: a refund
+     * on an unchanged total raises the balance, so a refunded order would
+     * read as owing its whole total. A canceled order owes no total, so its
+     * balance is worded whatever the status. Not "Balance due": that is a
+     * paid order's payment position.
      *
      * @param int $cents
      * @param PaymentStatus $status
+     * @param OrderState $state
      * @return string
      */
-    public static function balance(int $cents, PaymentStatus $status): string
-    {
-        if (
-            $cents === 0 ||
-            !in_array(
+    public static function balance(
+        int $cents,
+        PaymentStatus $status,
+        OrderState $state
+    ): string {
+        $worded =
+            $state === OrderState::Canceled ||
+            in_array(
                 $status,
                 [PaymentStatus::Pending, PaymentStatus::Paid],
                 true
-            )
-        ) {
+            );
+
+        if ($cents === 0 || !$worded) {
             return self::euros($cents);
         }
 

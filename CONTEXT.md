@@ -15,9 +15,9 @@ The money the shop kept on an order: paid, less what was refunded and credited.
 _Avoid_: Received, amount paid
 
 **Balance**:
-An order's total less its net. Above zero is money still to come in, below
-zero is money to give back. It does not know why: a refund on an unchanged
-total raises it too.
+An order's total less its net; a canceled order's is 0 less its net. Above
+zero is money still to come in, below zero is money to give back. It does not
+know why: a refund on an unchanged total raises it too.
 _Avoid_: Outstanding (that is the balance floored at zero), difference, coupon
 balance
 
@@ -32,8 +32,9 @@ lowers net and the balance, and never counts as a refund.
 _Avoid_: Refund, difference credited
 
 **Payment position**:
-Where an order's money stands for staff: its payment status, and for a paid
-order also its balance. A partially refunded order does not read the balance.
+Where an order's money stands for staff: canceled, else its payment status,
+and for a paid order also its balance. A partially refunded order does not
+read the balance.
 _Avoid_: Settlement, payment standing
 
 **Balance due**:
@@ -45,6 +46,13 @@ _Avoid_: Owing (the balance filter for any order above zero)
 The payment position of a paid order whose balance is below zero: the total
 came down after payment, and nothing was refunded or credited for it yet.
 _Avoid_: To refund
+
+**Canceled order**:
+An order the shop ended after it was placed. It owes nothing, so all the
+money it kept is to give back, including money that arrives after the
+cancel; its payment status still says what the payment did, but it is never
+bought: money arriving does not make it an order to fulfil.
+_Avoid_: Canceled payment (the payment status `canceled`, the customer's)
 
 ## Discounts
 

@@ -7,14 +7,14 @@ An order is a statement about the past. Most of the design below follows from
 that one sentence: an invoice may not change because somebody edited their
 address book, renamed their company, or switched the shop's pricing convention.
 
-## Draft or placed: the order state
+## Draft, placed or canceled: the order state
 
 `ecommerce_order.state` says where an order stands in its own lifecycle:
 
 ```php
 use Tnt\Ecommerce\Order\OrderState;
 
-$order->getState(); // OrderState::Draft | OrderState::Placed
+$order->getState(); // OrderState::Draft | Placed | Canceled
 ```
 
 A **draft** is a checkout form in progress, persisted as a row so it survives
@@ -24,7 +24,10 @@ events. Every column placement writes is nullable, and NULL is what "not
 filled in yet" looks like — a draft's row is honest about its gaps, and the
 partial insert is legal under MySQL's strict mode. The readers cast: an
 unfilled name reads `''`, unfrozen money reads `0`. A **placed** order has
-been frozen from the cart by the [place-step](#the-place-step). There is deliberately no third state: an
+been frozen from the cart by the [place-step](#the-place-step). A
+**canceled** order was placed, then the shop ended it
+([canceling an order](#canceling-an-order)). There is deliberately no state
+between draft and placed: an
 overview/review page renders **live** from the cart, so prices are always
 current, and anything a frozen middle state held would need re-validating at
 accept anyway. "Fixed" — placed and paid — is a query
@@ -37,8 +40,9 @@ Two readings worth knowing:
   `''` (and any word it does not know) as `Placed`, mirroring how
   `getPaymentStatus()` reads legacy rows as the status that claims nothing.
 - **Lists must scope.** `OrderRepository::placed()` keeps drafts out; every
-  admin list and customer order history should go through it. `drafts()` is
-  the reaper's scope, and nothing a list should show.
+  admin list and customer order history should go through it. It keeps
+  canceled orders in: they were placed, and a customer's history still shows
+  them. `drafts()` is the reaper's scope, and nothing a list should show.
 
 ### The reaper
 
@@ -58,7 +62,53 @@ have a cart link yet. But a stale draft is **spared while its basket is in
 use**: a living cart pointing at the draft, itself touched after the cutoff,
 keeps it — adding a line touches the cart, not the draft, and a visitor who
 kept shopping must not lose their half-filled form. Placed orders are never
-candidates. Run it on a schedule.
+candidates, nor are canceled ones. Run it on a schedule.
+
+## Canceling an order
+
+A shop that will not deliver an order cancels it. A canceled order **owes
+nothing**: its balance is 0 − net, so whatever money it kept reads as to give
+back until it has gone back.
+
+```php
+$ledger = $app->get(\Tnt\Ecommerce\Payment\PaymentLedger::class);
+
+$ledger->cancel($order); // state canceled, balance −net
+$ledger->credit($order, $order->getNet(), 'coupon', $code); // a code for it
+```
+
+`PaymentLedger::cancel(Order $order): void` writes the state `canceled` and
+the balance, and dispatches `Canceled`:
+
+- **Only a placed order.** A draft throws `Tnt\Ecommerce\NotPlaced`: it owes
+  nothing and has nothing to cancel. A legacy order (state `''`) reads as
+  placed and cancels.
+- **One write.** The state and the balance land in one
+  `UPDATE … SET state, balance … WHERE state NOT IN ('canceled', 'draft')`,
+  never through `save()`: a canceled order never still owes its total, and a
+  webhook's newer status is never put back. Do not `save()` a copy of the
+  order loaded before the cancel either: it would put `placed` back.
+- **`Canceled` once.** Only the call whose write canceled the order
+  dispatches it. Canceling again — the same request, another one at the
+  same moment, a double click — rewrites the balance alone and dispatches
+  nothing. A listener runs before the caller's transaction commits, as the
+  payment events do.
+- **No status, no money.** The payment status stays what the payment did
+  (`paid`, `pending`, …) and no ledger entry is written.
+
+The money going back is a second call, the project's: a refund through the
+gateway (it lands with its report, once final), or
+[`credit()`](payment.md#credits) for a discount code worth the money kept.
+Either brings net, and so the balance, to 0. Until then the order is in
+[`toGiveBack()`](#finding-orders). See
+[Payment](payment.md#a-canceled-order) for the balance and position.
+
+A canceled order is never [re-placed](#re-placement): `place()` throws
+`Tnt\Ecommerce\AlreadyCanceled`, paid or not — not `AlreadyPaid`, which a
+checkout catches to show a paid order's confirmation. A new basket is a new
+order. It keeps its
+reference, its lines and its frozen total: it is still a statement of what
+was ordered.
 
 ## What placing writes
 
@@ -151,7 +201,7 @@ moment: `Created` means placement, not draft birth.
 
 ### Re-placement
 
-Placing an order that is already placed but **not paid** — nothing captured
+Placing an order that is already placed (not canceled) but **not paid** — nothing captured
 on any attempt, or every captured cent returned — is legal and re-freezes the
 same order: its old lines
 are deleted, the cart's current lines copied fresh, the money re-frozen, the
@@ -162,17 +212,18 @@ it and accepts again, and no sibling order is ever born.
 The order can say itself whether this is legal:
 
 ```php
-$order->isRePlaceable(); // placed, and nobody has paid for it
+$order->isRePlaceable(); // placed, not canceled, and nobody has paid for it
 ```
 
 That is the rule a "try again" button re-derived in every project — state
-placed **and** (no capture in the ledger, **or** money captured and all of it
+placed, not canceled, **and** (no capture in the ledger, **or** money captured and all of it
 returned) — spelled once, on the order and read from the
 [ledger](payment.md#the-ledger), not from `payment_status`. A €0 capture
 counts: a free order is paid.
 `place()`'s own guard reads through it, so the button and the guard cannot
 drift. A draft answers `false`: it is _placeable_ but not _RE-placeable_ —
-it has no placement to repeat.
+it has no placement to repeat. A canceled order answers `false` too: the
+shop ended it.
 
 Two consequences:
 
@@ -296,7 +347,7 @@ $order->getCredited(); // Σ credited: given back other than by a refund
 $order->getNet(); // paid − returned − credited
 $order->getBalance(); // total − net, stored: > 0 owed, < 0 to give back
 $order->getOutstanding(); // max(0, balance)
-$order->getPaymentPosition(); // status + balance, for staff
+$order->getPaymentPosition(); // canceled, or status + balance, for staff
 $order->getPaymentEntries(); // the history itself, oldest first
 $order->getPaymentMethod(); // how the latest capture was paid; 'free' for €0
 $order->getPaymentCardLabel(); // the card's brand, when there is one
@@ -505,6 +556,10 @@ OrderRepository::create()->withPaymentStatus(PaymentStatus::Paid)->all();
 OrderRepository::create()->placed()->owing()->all(); // balance > 0
 OrderRepository::create()->placed()->toGiveBack()->all(); // balance < 0
 OrderRepository::create()
+    ->toGiveBack()
+    ->withPaymentPosition(PaymentPosition::Canceled)
+    ->all(); // canceled, money kept
+OrderRepository::create()
     ->placed()
     ->withPaymentPosition(PaymentPosition::Open, PaymentPosition::BalanceDue)
     ->all(); // still to pay
@@ -519,7 +574,16 @@ page wants. See [Customer](customer.md#one-row-per-account).
 
 `placed()` is spelled `state != 'draft'` rather than `= 'placed'` on purpose,
 so legacy rows — whose column holds `''` — stay in every list they have
-always been in.
+always been in. Canceled orders stay in too: a list that should leave them
+out names the positions it shows (`withPaymentPosition()` without
+`Canceled`).
+
+`owing()` and `toGiveBack()` read the balance alone. A canceled order never
+owes, so it is never in `owing()`; one still holding money is in
+`toGiveBack()`, since canceling and giving the money back are two calls and a
+gateway's refund lands only once it is final. Narrow with
+`withPaymentPosition(Canceled)` for those alone, or `ToGiveBack` for live paid
+orders alone.
 
 `withPaymentStatus()` takes the enum — the only thing the package ever writes
 to the column — and still accepts a plain string for callers that predate it.
@@ -545,9 +609,11 @@ $repository->withPaymentPosition(
 ```
 
 The positions are one bracketed `OR` group, so it composes with the other
-scopes. A paid order whose balance is `NULL` counts as Paid, and an unknown
-status as Open, as the order reads them. `owing()` and `toGiveBack()` stay
-the raw balance filters, for every status.
+scopes. A canceled order is in `Canceled` and in no other position, so
+`withPaymentPosition(Open, BalanceDue)` never lists one. A paid order whose
+balance is `NULL` counts as Paid, and an unknown status as Open, as the order
+reads them. `owing()` and `toGiveBack()` stay the raw balance filters, for
+every status.
 
 Only the paid positions (Paid, Balance due, To give back) compare the
 balance, which is indexed. `payment_status` has no index of its own, so a
@@ -564,7 +630,7 @@ dashboard widget shows:
 ```php
 use Tnt\Ecommerce\Order\OrderStats;
 
-$stats = new OrderStats(fn() => ['`canceled` IS NULL']);
+$stats = new OrderStats(fn() => ['`payment_status` != ?', 'failed']);
 
 $now = $stats->figures($period); // OrderFigures
 $then = $stats->figures($period, comparison: true); // the same days a year back
@@ -580,17 +646,20 @@ $now->paidRevenue; // cents per bucket of the period, for a chart
 - **Paid is `PaymentStatus::Paid` alone.** A refunded order gave its money
   back, and a partly refunded one is no longer worth its `total`.
 - **Placed** is `state = 'placed'`, or `''` on a row older than the column.
-- **The scope is the shop's own.** Whatever else leaves an order out — a
-  cancel column of its own, failed payments — is a WHERE clause and its
-  parameters, `[sql, ...parameters]`, ANDed onto the query.
+  A canceled order is not counted: it is worth nothing to the shop.
+- **The scope is the shop's own.** Whatever else leaves an order out —
+  failed payments, test orders — is a WHERE clause and its parameters,
+  `[sql, ...parameters]`, ANDed onto the query. It only narrows: canceled
+  orders cannot be counted back in.
 
 ## Events
 
 | Event                                                                                               | When                                                                                                                                                           |
 | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Created`                                                                                           | The order was **placed** — frozen from the cart, lines written, before `pay()`. Never fired for a draft, and fired **again** on [re-placement](#re-placement). |
-| `Paid`                                                                                              | The derived status became `paid`. Redeems the coupon, [soft-deletes the cart](payment.md#paid-releases-the-cart).                                              |
+| `Paid`                                                                                              | The derived status became `paid`. Redeems the coupon, [soft-deletes the cart](payment.md#paid-releases-the-cart). Never for a canceled order.                  |
 | `PaymentFailed`, `PaymentCanceled`, `PaymentExpired`, `PaymentRefunded`, `PaymentPartiallyRefunded` | The derived status became that word. Dispatched by `PaymentLedger`, once per change.                                                                           |
+| `Canceled`                                                                                          | The shop [canceled](#canceling-an-order) the order. Dispatched by `PaymentLedger::cancel()`, once.                                                             |
 
 `Created` fires before payment, so a listener on it must not assume the order
 was paid for — send the confirmation mail from `Paid`. And because a
