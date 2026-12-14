@@ -91,6 +91,37 @@ PaymentDashboard::register(
 a provider nobody registered; `forget($provider)` unlinks it again. The
 Ledger shows the link once per payment, beside its first entry.
 
+### The payment summary
+
+`LedgerManager::summary()` is a form group for an order's own Payments page,
+above the inlined Ledger: the order's money at a glance. The order manager is
+the shop's, so the shop places it:
+
+```php
+use dry\orm\component\InlineManager;
+use Tnt\Ecommerce\Admin\LedgerManager;
+
+$this->add_subpage(
+    action\SubPage::create('payments', 'Payments', [
+        LedgerManager::summary(),
+        InlineManager::create(new LedgerManager())->set_foreign_key('order'),
+    ])
+);
+```
+
+| Line     | Shows                                                                         |
+| -------- | ----------------------------------------------------------------------------- |
+| Total    | The order's frozen total.                                                     |
+| Paid     | `getPaid()`: the money captured.                                              |
+| Credited | `getCredited()`: given back other than by a refund, a code say.               |
+| Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.             |
+| Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00. |
+
+The balance is the raw figure, whatever the payment status: an unpaid order's
+is its whole total, still to come in. So it does not say "balance due", which
+is a paid order's payment position (see [Payment](payment.md#the-balance)).
+Amounts are euros, as the Ledger writes them (`LedgerManager::euros()`).
+
 ## Coupons
 
 `Tnt\Ecommerce\Admin\CouponManager`. Not bound and not in any portal: a

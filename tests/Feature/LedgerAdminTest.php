@@ -12,7 +12,9 @@ declare(strict_types=1);
  * the host's app/configuration/admin.inc.php.
  */
 
+use dry\admin\component\Group;
 use dry\admin\component\StringView;
+use dry\admin\component\Summary;
 use dry\admin\Portal;
 use dry\orm\action\Delete;
 use dry\orm\action\DeleteAll;
@@ -24,6 +26,7 @@ use dry\orm\component\Search;
 use dry\orm\IndexRow;
 use Oak\Config\Repository;
 use Oak\Contracts\Config\RepositoryInterface;
+use Tests\Support\InMemoryOrder;
 use Tests\Support\WebContainer;
 use Tnt\Ecommerce\Admin\LedgerIndex;
 use Tnt\Ecommerce\Admin\LedgerManager;
@@ -403,3 +406,80 @@ it(
         expect(LedgerManager::method($entry))->toBeNull();
     }
 );
+
+/**
+ * The summary's lines, label => text, read for one order.
+ *
+ * @return array<string, string|null>
+ */
+function summaryLines(InMemoryOrder $order): array
+{
+    $group = LedgerManager::summary();
+    $summary = $group->components[0];
+
+    expect($summary)->toBeInstanceOf(Summary::class);
+    assert($summary instanceof Summary);
+
+    $lines = [];
+
+    foreach ([...$summary->rows, $summary->total] as $line) {
+        assert($line !== null && $line['value'] !== null);
+        $lines[$line['label']] = $line['value']($order);
+    }
+
+    return $lines;
+}
+
+it(
+    'sums an order\'s money above the ledger: paid, credited, refunded and the balance they leave',
+    function (): void {
+        $order = new InMemoryOrder();
+        $order->total = 12000;
+        $order->entries = [
+            ledgerEntry(EntryKind::Captured, ['amount' => 10000]),
+            ledgerEntry(EntryKind::Refunded, ['amount' => 1000]),
+            ledgerEntry(EntryKind::Credited, ['amount' => 500]),
+        ];
+
+        expect(summaryLines($order))->toBe([
+            'Total' => '€ 120,00',
+            'Paid' => '€ 100,00',
+            'Credited' => '€ 5,00',
+            'Refunded' => '€ 10,00',
+            // 120 − (100 − 10 − 5), computed while the column is NULL.
+            'Balance' => 'To come in € 35,00',
+        ]);
+    }
+);
+
+it('reads the stored balance when the ledger wrote one', function (): void {
+    $order = new InMemoryOrder();
+    $order->total = 8000;
+    $order->balance = -2000;
+    $order->entries = [ledgerEntry(EntryKind::Captured, ['amount' => 10000])];
+
+    expect(summaryLines($order)['Balance'])->toBe('To give back € 20,00');
+});
+
+it('words a balance by its sign, never as balance due', function (): void {
+    expect(LedgerManager::balance(2000))->toBe('To come in € 20,00');
+    expect(LedgerManager::balance(-2000))->toBe('To give back € 20,00');
+    expect(LedgerManager::balance(0))->toBe('€ 0,00');
+});
+
+it('titles the summary as the balance it ends on', function (): void {
+    $group = LedgerManager::summary();
+
+    expect($group)->toBeInstanceOf(Group::class);
+    expect($group->title)->toBe('Balance');
+});
+
+it('leaves every line empty for a row that is no order', function (): void {
+    $summary = LedgerManager::summary()->components[0];
+    assert($summary instanceof Summary);
+
+    foreach ([...$summary->rows, $summary->total] as $line) {
+        assert($line !== null && $line['value'] !== null);
+        expect($line['value'](new stdClass()))->toBeNull();
+    }
+});

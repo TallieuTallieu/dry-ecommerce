@@ -6,8 +6,10 @@ namespace Tnt\Ecommerce\Admin;
 
 use dry\admin\component\DateEdit;
 use dry\admin\component\DateView;
+use dry\admin\component\Group;
 use dry\admin\component\StringEdit;
 use dry\admin\component\StringView;
+use dry\admin\component\Summary;
 use dry\admin\Module;
 use dry\orm\action\Edit;
 use dry\orm\component\Pagination;
@@ -17,6 +19,7 @@ use dry\orm\Manager;
 use dry\orm\paginate\Paginator;
 use dry\orm\search\LikeSearcher;
 use dry\orm\sort\StaticSorter;
+use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\Payment\EntryKind;
@@ -122,6 +125,101 @@ class LedgerManager extends Manager
             // happened to it, the attempt on top.
             ->set_sorter(new StaticSorter('id', StaticSorter::ASC))
             ->set_paginator(new Paginator(25));
+    }
+
+    /**
+     * An order's money at a glance, for the shop's own Payments page above
+     * the inlined ledger: the total, the money paid, credited and refunded,
+     * and the balance they leave. The order manager is the shop's, so the
+     * shop places it. See docs/admin.md#the-payment-summary.
+     *
+     * @return Group
+     */
+    public static function summary(): Group
+    {
+        return Group::create([
+            Summary::create()
+                ->add_row(
+                    'Total',
+                    'total',
+                    self::ofOrder(
+                        static fn(Order $order): string => self::euros(
+                            $order->getTotal()
+                        )
+                    )
+                )
+                ->add_row(
+                    'Paid',
+                    'ledger_paid',
+                    self::ofOrder(
+                        static fn(Order $order): string => self::euros(
+                            $order->getPaid()
+                        )
+                    )
+                )
+                ->add_row(
+                    'Credited',
+                    'ledger_credited',
+                    self::ofOrder(
+                        static fn(Order $order): string => self::euros(
+                            $order->getCredited()
+                        )
+                    )
+                )
+                ->add_row(
+                    'Refunded',
+                    'ledger_returned',
+                    self::ofOrder(
+                        static fn(Order $order): string => self::euros(
+                            $order->getReturned()
+                        )
+                    )
+                )
+                ->set_total(
+                    'Balance',
+                    'balance',
+                    self::ofOrder(
+                        static fn(Order $order): string => self::balance(
+                            $order->getBalance()
+                        )
+                    )
+                ),
+        ])
+            ->set_title('Balance')
+            ->set_description(
+                'The total less the money kept: paid, less what was refunded or credited. Above zero it is still to come in, below zero the shop gives it back.'
+            );
+    }
+
+    /**
+     * A summary line's text for the row dry hands it, which is an order on
+     * an order's page; anything else reads as the empty mark.
+     *
+     * @param callable(Order): string $text
+     * @return callable(mixed): (string|null)
+     */
+    private static function ofOrder(callable $text): callable
+    {
+        return static fn(
+            mixed $row
+        ): ?string => $row instanceof Order ? $text($row) : null;
+    }
+
+    /**
+     * A balance in words: "To come in € 20,00", "To give back € 20,00", or
+     * "€ 0,00" when settled. Not "Balance due": that is a paid order's
+     * payment position, and an unpaid order's balance is its whole total.
+     *
+     * @param int $cents
+     * @return string
+     */
+    public static function balance(int $cents): string
+    {
+        return match (true) {
+            $cents > 0 => 'To come in ' . self::euros($cents),
+            $cents < 0 => 'To give back ' . self::euros(-$cents),
+            default => self::euros(0),
+        };
     }
 
     /**
