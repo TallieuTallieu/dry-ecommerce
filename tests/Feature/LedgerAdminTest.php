@@ -36,6 +36,7 @@ use Tnt\Ecommerce\EcommerceServiceProvider;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
+use Tnt\Ecommerce\Payment\PaymentStatus;
 
 it(
     'binds the ledger portal to a portal holding the ledger manager',
@@ -357,7 +358,6 @@ it(
     'shows the order, a search box and pages in the stand-alone module',
     function (): void {
         $manager = new LedgerManager();
-        $manager->preprocess_request();
 
         expect(ledgerColumns($manager))->toBe(['order', 'kind']);
         expect($manager->index->paginator)->not->toBeNull();
@@ -368,18 +368,30 @@ it(
 );
 
 it(
-    'drops the order, the search box and the pages inlined on an order',
+    'drops the order, the search box and the pages on an order\'s page',
     function (): void {
-        $manager = new LedgerManager();
-        InlineManager::create($manager)->set_foreign_key('order');
+        $inline = LedgerManager::onOrder();
+        $manager = $inline->manager_to_inline;
 
-        $manager->preprocess_request();
-        $manager->preprocess_request();
-
+        expect($manager)->toBeInstanceOf(LedgerManager::class);
+        assert($manager instanceof LedgerManager);
+        expect($inline->restrict_by_foreign_key)->toBe('order');
         expect(ledgerColumns($manager))->toBe(['kind']);
         expect($manager->index->paginator)->toBeNull();
         expect($manager->header)->toBe([]);
         expect($manager->footer)->toBe([]);
+    }
+);
+
+it(
+    'keeps the stand-alone look when inlined by hand rather than through onOrder()',
+    function (): void {
+        $manager = new LedgerManager();
+        InlineManager::create($manager)->set_foreign_key('order');
+        $manager->preprocess_request();
+
+        expect(ledgerColumns($manager))->toBe(['order', 'kind']);
+        expect($manager->index->paginator)->not->toBeNull();
     }
 );
 
@@ -435,6 +447,7 @@ it(
     function (): void {
         $order = new InMemoryOrder();
         $order->total = 12000;
+        $order->payment_status = PaymentStatus::Paid->value;
         $order->entries = [
             ledgerEntry(EntryKind::Captured, ['amount' => 10000]),
             ledgerEntry(EntryKind::Refunded, ['amount' => 1000]),
@@ -456,15 +469,51 @@ it('reads the stored balance when the ledger wrote one', function (): void {
     $order = new InMemoryOrder();
     $order->total = 8000;
     $order->balance = -2000;
+    $order->payment_status = PaymentStatus::Paid->value;
     $order->entries = [ledgerEntry(EntryKind::Captured, ['amount' => 10000])];
 
     expect(summaryLines($order)['Balance'])->toBe('To give back € 20,00');
 });
 
 it('words a balance by its sign, never as balance due', function (): void {
-    expect(LedgerManager::balance(2000))->toBe('To come in € 20,00');
-    expect(LedgerManager::balance(-2000))->toBe('To give back € 20,00');
-    expect(LedgerManager::balance(0))->toBe('€ 0,00');
+    foreach ([PaymentStatus::Pending, PaymentStatus::Paid] as $status) {
+        expect(LedgerManager::balance(2000, $status))->toBe(
+            'To come in € 20,00'
+        );
+        expect(LedgerManager::balance(-2000, $status))->toBe(
+            'To give back € 20,00'
+        );
+        expect(LedgerManager::balance(0, $status))->toBe('€ 0,00');
+    }
+});
+
+it(
+    'gives the bare figure where the balance means nothing to come in',
+    function (PaymentStatus $status): void {
+        // A refund on an unchanged total raises the balance: a refunded
+        // order would read "To come in" its whole total.
+        expect(LedgerManager::balance(12000, $status))->toBe('€ 120,00');
+        expect(LedgerManager::balance(-2000, $status))->toBe('−€ 20,00');
+        expect(LedgerManager::balance(0, $status))->toBe('€ 0,00');
+    }
+)->with([
+    'partially refunded' => [PaymentStatus::PartiallyRefunded],
+    'refunded' => [PaymentStatus::Refunded],
+    'failed' => [PaymentStatus::Failed],
+    'canceled' => [PaymentStatus::Canceled],
+    'expired' => [PaymentStatus::Expired],
+]);
+
+it('sums a fully refunded order without calling it owed', function (): void {
+    $order = new InMemoryOrder();
+    $order->total = 12000;
+    $order->payment_status = PaymentStatus::Refunded->value;
+    $order->entries = [
+        ledgerEntry(EntryKind::Captured, ['amount' => 12000]),
+        ledgerEntry(EntryKind::Refunded, ['amount' => 12000]),
+    ];
+
+    expect(summaryLines($order)['Balance'])->toBe('€ 120,00');
 });
 
 it('titles the summary as the balance it ends on', function (): void {

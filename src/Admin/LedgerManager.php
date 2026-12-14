@@ -12,6 +12,7 @@ use dry\admin\component\StringView;
 use dry\admin\component\Summary;
 use dry\admin\Module;
 use dry\orm\action\Edit;
+use dry\orm\component\InlineManager;
 use dry\orm\component\Pagination;
 use dry\orm\component\Search;
 use dry\orm\IndexRow;
@@ -24,12 +25,13 @@ use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
+use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
  * The payment ledger, a payment at a time. Read-only: the ledger is
  * append-only and {@see \Tnt\Ecommerce\Payment\PaymentLedger} is its one
- * writer, so there is no create, edit or delete here. Inlined on an order
- * (foreign key `order`) it drops what one order makes redundant. See
+ * writer, so there is no create, edit or delete here. On an order's page,
+ * {@see onOrder()} drops what one order makes redundant. See
  * docs/admin.md#the-ledger.
  */
 class LedgerManager extends Manager
@@ -180,7 +182,8 @@ class LedgerManager extends Manager
                     'balance',
                     self::ofOrder(
                         static fn(Order $order): string => self::balance(
-                            $order->getBalance()
+                            $order->getBalance(),
+                            $order->getPaymentStatus()
                         )
                     )
                 ),
@@ -206,35 +209,53 @@ class LedgerManager extends Manager
     }
 
     /**
-     * A balance in words: "To come in € 20,00", "To give back € 20,00", or
-     * "€ 0,00" when settled. Not "Balance due": that is a paid order's
-     * payment position, and an unpaid order's balance is its whole total.
+     * A balance in words while it means money to come in or give back: a
+     * pending order's whole total, a paid order's difference. "To come in
+     * € 20,00", "To give back € 20,00", or "€ 0,00" when settled. Any other
+     * status gets the bare figure: a refund on an unchanged total raises the
+     * balance, so a refunded order would read as owing its whole total. Not
+     * "Balance due": that is a paid order's payment position.
      *
      * @param int $cents
+     * @param PaymentStatus $status
      * @return string
      */
-    public static function balance(int $cents): string
+    public static function balance(int $cents, PaymentStatus $status): string
     {
-        return match (true) {
-            $cents > 0 => 'To come in ' . self::euros($cents),
-            $cents < 0 => 'To give back ' . self::euros(-$cents),
-            default => self::euros(0),
-        };
+        if (
+            $cents === 0 ||
+            !in_array(
+                $status,
+                [PaymentStatus::Pending, PaymentStatus::Paid],
+                true
+            )
+        ) {
+            return self::euros($cents);
+        }
+
+        return $cents > 0
+            ? 'To come in ' . self::euros($cents)
+            : 'To give back ' . self::euros(-$cents);
     }
 
     /**
-     * dry hands every manager its request here, the inlined one included,
-     * once its foreign key is set — the constructor is too early to know.
+     * The Ledger for one order's own page: its entries only, without the
+     * Order column, search box and pages a whole ledger needs. Inlining
+     * `new LedgerManager()` by hand keeps the stand-alone module's look.
+     * See docs/admin.md#the-ledger.
      *
-     * @return void
+     * ```php
+     * LedgerManager::onOrder()->set_title('Payments');
+     * ```
+     *
+     * @return InlineManager
      */
-    public function preprocess_request()
+    public static function onOrder(): InlineManager
     {
-        parent::preprocess_request();
+        $ledger = new self();
+        $ledger->fitToOneOrder();
 
-        if ($this->restrict_by_foreign_key === 'order') {
-            $this->fitToOneOrder();
-        }
+        return InlineManager::create($ledger)->set_foreign_key('order');
     }
 
     /**

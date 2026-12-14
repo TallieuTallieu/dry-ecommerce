@@ -56,10 +56,17 @@ The search box matches the payment id, the reference, the order's row id and
 its public reference. 25 entries to a page; dry's page links carry a count
 of their own beside the footer's.
 
-**Inlined on an order** — `InlineManager::create(new LedgerManager())->set_foreign_key('order')`
-— it drops the Order column, the search box and the pages: every row names
-the same order, and an order's entries fit on one screen. The manager notices
-the foreign key itself; nothing else to set.
+**On an order's page**, inline it through `LedgerManager::onOrder()`: the
+order's entries only, without the Order column, the search box and the pages.
+Every row names the same order, and an order's entries fit on one screen.
+
+```php
+LedgerManager::onOrder()->set_title('Payments');
+```
+
+`onOrder()` is `InlineManager::create(new LedgerManager())->set_foreign_key('order')`
+with the trimming done up front. Inlining `new LedgerManager()` by hand keeps
+the stand-alone module's look.
 
 **It cannot write.** The ledger is append-only and `PaymentLedger` is its one
 writer (see [Payment](payment.md#the-ledger)). So the manager has no create,
@@ -98,13 +105,12 @@ above the inlined Ledger: the order's money at a glance. The order manager is
 the shop's, so the shop places it:
 
 ```php
-use dry\orm\component\InlineManager;
 use Tnt\Ecommerce\Admin\LedgerManager;
 
 $this->add_subpage(
     action\SubPage::create('payments', 'Payments', [
         LedgerManager::summary(),
-        InlineManager::create(new LedgerManager())->set_foreign_key('order'),
+        LedgerManager::onOrder()->set_title('Payments'),
     ])
 );
 ```
@@ -117,9 +123,12 @@ $this->add_subpage(
 | Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.             |
 | Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00. |
 
-The balance is the raw figure, whatever the payment status: an unpaid order's
-is its whole total, still to come in. So it does not say "balance due", which
-is a paid order's payment position (see [Payment](payment.md#the-balance)).
+The balance gets words only while it means money to come in or give back: a
+pending order (its whole total) and a paid one (the difference a change of
+the total left). Any other status shows the bare figure: a refund on an
+unchanged total raises the balance, so a refunded order would read as owing
+its whole total. It never says "balance due", which is a paid order's payment
+position (see [Payment](payment.md#the-balance)).
 Amounts are euros, as the Ledger writes them (`LedgerManager::euros()`).
 
 ## Coupons
