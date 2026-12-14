@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.21.0 - 2026-12-14
+
+### Features
+
+- **ecommerce:** A clearer payments log in the admin
+
 ## 3.20.0 - 2026-12-12
 
 ### Features
