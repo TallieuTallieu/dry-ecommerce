@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Cart;
 
 use Psr\Clock\ClockInterface;
-use Tnt\Ecommerce\Clock\SystemClock;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Repository\CartRepository;
@@ -25,7 +25,7 @@ class CartRelease
      */
     public function __construct(?ClockInterface $clock = null)
     {
-        $this->clock = $clock ?? new SystemClock();
+        $this->clock = $clock ?? new HeldClock();
     }
 
     /**

@@ -7,7 +7,7 @@ namespace Tnt\Ecommerce\Order;
 use dry\db\Connection;
 use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\Clock\Clock;
-use Tnt\Ecommerce\Clock\SystemClock;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Contracts\OrderReferenceInterface;
 use Tnt\Ecommerce\Model\Order;
 
@@ -33,7 +33,7 @@ class YearlyOrderReference implements OrderReferenceInterface
      */
     public function __construct(?ClockInterface $clock = null)
     {
-        $this->clock = $clock ?? new SystemClock();
+        $this->clock = $clock ?? new HeldClock();
     }
 
     /**

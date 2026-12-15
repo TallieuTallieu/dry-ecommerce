@@ -5,12 +5,15 @@ declare(strict_types=1);
 /*
  * What the provider makes of the clock and `ecommerce.timezone`: the wall
  * clock bound for every service that asks, a clock a shop binds instead
- * reaching the services the container builds, and the configured timezone
+ * reaching the services the container builds and, on boot, Clock for the
+ * models, and the configured timezone
  * — or PHP's, when there is none worth using — on Clock for the models.
  */
 
 use Oak\Config\Repository;
 use Oak\Contracts\Config\RepositoryInterface;
+use Oak\Contracts\Dispatcher\DispatcherInterface;
+use Oak\Dispatcher\Dispatcher;
 use Psr\Clock\ClockInterface;
 use Tests\Support\WebContainer;
 use Tnt\Ecommerce\Clock\Clock;
@@ -21,6 +24,7 @@ use Tnt\Ecommerce\EcommerceServiceProvider;
 use Tnt\Ecommerce\Order\YearlyOrderReference;
 
 afterEach(function (): void {
+    Clock::set(null);
     Clock::setTimezone(null);
 });
 
@@ -69,6 +73,19 @@ it('hands a bound clock to the services it builds', function (): void {
 
     expect($built)->toBeInstanceOf(YearlyOrderReference::class);
     expect($year)->toBe(2031);
+});
+
+it('hands a clock bound after register() to Clock on boot', function (): void {
+    $app = shopWithClockConfig([]);
+    $app->singleton(DispatcherInterface::class, Dispatcher::class);
+
+    // A shop's own binding, after the package's provider registered.
+    $clock = new FrozenClock(new DateTimeImmutable('2031-06-15 12:00:00'));
+    $app->instance(ClockInterface::class, $clock);
+
+    (new EcommerceServiceProvider())->boot($app);
+
+    expect(Clock::now())->toBe($clock->now());
 });
 
 it('counts shop-days in the configured timezone', function (): void {

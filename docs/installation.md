@@ -120,20 +120,30 @@ figure, not a shop that will not boot.
 ### The clock
 
 Every timestamp the package writes comes from a [PSR-20](https://www.php-fig.org/psr/psr-20/)
-clock. The services the container builds take a `Psr\Clock\ClockInterface`,
-which the provider binds to `Tnt\Ecommerce\Clock\SystemClock`; the models,
-which the container does not build, read the static `Tnt\Ecommerce\Clock\Clock`,
-which also carries the configured `timezone`. A test stops time for both:
+clock, and one rule decides which: **bind `Psr\Clock\ClockInterface` in the
+container, or call `Clock::set()` in a test — either reaches the services and
+the models.**
+
+The provider binds `ClockInterface` to `Tnt\Ecommerce\Clock\SystemClock`,
+and the services the container builds take it in their constructor. The
+models, which the container does not build, read the static
+`Tnt\Ecommerce\Clock\Clock`, which also carries the configured `timezone`;
+on boot the provider points it at the bound clock, so a shop that binds its
+own (after the package's provider) gets it everywhere. A service built by
+hand without a clock reads `Clock` too, at each call. A test stops time for
+all of them:
 
 ```php
 use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Clock\FrozenClock;
 
-$clock = new FrozenClock(new DateTimeImmutable('2026-12-31 23:30:00'));
-
-$app->instance(ClockInterface::class, $clock); // the services
-Clock::set($clock); // the models; Clock::set(null) goes back to the wall clock
+Clock::set(new FrozenClock(new DateTimeImmutable('2026-12-31 23:30:00')));
+// …and Clock::set(null) after, back to the wall clock.
 ```
+
+A service handed a clock of its own keeps it: `Clock::set()` does not reach
+a service the container built with the bound clock. A test that boots the
+provider binds its `FrozenClock` in the container instead.
 
 ## Migrations
 

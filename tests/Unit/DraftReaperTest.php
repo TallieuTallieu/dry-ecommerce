@@ -18,6 +18,9 @@ declare(strict_types=1);
  */
 
 use Oak\Config\Repository;
+use Oak\Contracts\Config\RepositoryInterface;
+use Oak\Contracts\Container\ContainerInterface;
+use Psr\Clock\ClockInterface;
 use Tests\Support\FakeConsoleInput;
 use Tests\Support\FakeDraftReaper;
 use Tests\Support\InMemoryCart;
@@ -26,6 +29,9 @@ use Tests\Support\InMemoryOrder;
 use Tests\Support\RecordingConsoleOutput;
 use Tests\Support\WebContainer;
 use Tnt\Ecommerce\Cart\CartLifetime;
+use Tnt\Ecommerce\Clock\FrozenClock;
+use Tnt\Ecommerce\Console\ReapDraftsCommand;
+use Tnt\Ecommerce\Order\DraftReaper;
 use Tnt\Ecommerce\Order\OrderState;
 
 it('deletes a stale draft, lines first', function (): void {
@@ -171,3 +177,27 @@ it(
         expect(implode(' ', $output->lines))->toContain('Reaped 1 stale draft');
     }
 );
+
+it('hands the reaper the bound clock', function (): void {
+    $app = new WebContainer();
+    $app->instance(ContainerInterface::class, $app);
+    $app->instance(RepositoryInterface::class, new Repository([]));
+
+    $clock = new FrozenClock(new DateTimeImmutable('2031-06-15 12:00:00'));
+    $app->instance(ClockInterface::class, $clock);
+
+    // Built as the console kernel builds it: by the container.
+    $command = $app->get(ReapDraftsCommand::class);
+
+    // reaper() is protected; its clock private — what reap() counts from,
+    // without the database.
+    /** @var DraftReaper $reaper */
+    $reaper = (new ReflectionMethod(
+        ReapDraftsCommand::class,
+        'reaper'
+    ))->invoke($command, 30);
+
+    expect(
+        (new ReflectionProperty(DraftReaper::class, 'clock'))->getValue($reaper)
+    )->toBe($clock);
+});

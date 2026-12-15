@@ -7,7 +7,7 @@ namespace Tnt\Ecommerce\Payment;
 use dry\db\Connection;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Psr\Clock\ClockInterface;
-use Tnt\Ecommerce\Clock\SystemClock;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCanceled;
@@ -45,7 +45,7 @@ class PaymentLedger
         ?ClockInterface $clock = null
     ) {
         $this->dispatcher = $dispatcher;
-        $this->clock = $clock ?? new SystemClock();
+        $this->clock = $clock ?? new HeldClock();
     }
 
     /**

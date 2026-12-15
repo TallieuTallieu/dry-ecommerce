@@ -10,9 +10,10 @@ use Psr\Clock\ClockInterface;
 
 /**
  * The clock and the shop's timezone for the code the container does not
- * build — the models. Services take a {@see ClockInterface} in their
- * constructor instead. The clock defaults to {@see SystemClock}; the
- * timezone to `ecommerce.timezone`, which the service provider sets, else
+ * build — the models — and for a service built without a clock, which
+ * falls back to {@see HeldClock}. The service provider points it at the
+ * bound {@see ClockInterface} on boot; unset, {@see SystemClock}. The
+ * timezone is `ecommerce.timezone`, which the service provider sets, else
  * PHP's default. See docs/installation.md#configuration.
  */
 final class Clock
@@ -35,7 +36,8 @@ final class Clock
      */
     public static function set(?ClockInterface $clock): void
     {
-        self::$clock = $clock;
+        // A HeldClock asks this class, so holding one would ask forever.
+        self::$clock = $clock instanceof HeldClock ? null : $clock;
     }
 
     /**

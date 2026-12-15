@@ -7,7 +7,7 @@ use Oak\Dispatcher\Facade\Dispatcher;
 use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
-use Tnt\Ecommerce\Clock\SystemClock;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
@@ -104,7 +104,7 @@ class Cart implements CartInterface, TotalingInterface
         $this->redirector = $redirector;
         $this->tax = $tax ?? new TaxPolicy();
         $this->references = $references ?? new RandomOrderReference();
-        $this->clock = $clock ?? new SystemClock();
+        $this->clock = $clock ?? new HeldClock();
     }
 
     /**

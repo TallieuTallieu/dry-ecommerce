@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Order;
 
 use Psr\Clock\ClockInterface;
-use Tnt\Ecommerce\Clock\SystemClock;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Repository\CartRepository;
@@ -35,7 +35,7 @@ class DraftReaper
         ?ClockInterface $clock = null
     ) {
         $this->lifetimeDays = $lifetimeDays;
-        $this->clock = $clock ?? new SystemClock();
+        $this->clock = $clock ?? new HeldClock();
     }
 
     /**

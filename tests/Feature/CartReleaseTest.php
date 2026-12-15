@@ -20,11 +20,13 @@ declare(strict_types=1);
 
 use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Oak\Dispatcher\Dispatcher;
+use Psr\Clock\ClockInterface;
 use Tests\Support\FakeCartRelease;
 use Tests\Support\InMemoryCart;
 use Tests\Support\InMemoryOrder;
 use Tests\Support\WebContainer;
 use Tnt\Ecommerce\Cart\CartRelease;
+use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\EcommerceServiceProvider;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentFailed;
@@ -40,6 +42,9 @@ function bootWithCartRelease(): array
 
     $app->singleton(DispatcherInterface::class, Dispatcher::class);
     $app->singleton(CartRelease::class, FakeCartRelease::class);
+
+    // What register() binds; boot() hands it to Clock.
+    $app->singleton(ClockInterface::class, SystemClock::class);
 
     Oak\Facade::setContainer($app);
 

@@ -4,7 +4,7 @@ namespace Tnt\Ecommerce\Stock;
 
 use Oak\Dispatcher\Facade\Dispatcher;
 use Psr\Clock\ClockInterface;
-use Tnt\Ecommerce\Clock\SystemClock;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\StockWorkerInterface;
 use Tnt\Ecommerce\Events\Stock\Decremented;
@@ -37,7 +37,7 @@ class StockWorker implements StockWorkerInterface
         private readonly bool $allowNegative = false,
         ?ClockInterface $clock = null
     ) {
-        $this->clock = $clock ?? new SystemClock();
+        $this->clock = $clock ?? new HeldClock();
     }
 
     /**

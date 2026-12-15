@@ -83,6 +83,12 @@ class EcommerceServiceProvider extends ServiceProvider
 {
     public function boot(ContainerInterface $app)
     {
+        // The models, and services built without a clock, read Clock: hand
+        // it the bound clock — a shop's own, if it bound one after us.
+        /** @var ClockInterface $clock */
+        $clock = $app->get(ClockInterface::class);
+        Clock::set($clock);
+
         $this->bootEventListeners($app);
 
         if ($app->isRunningInConsole()) {
@@ -151,9 +157,9 @@ class EcommerceServiceProvider extends ServiceProvider
         $config = $app->get(RepositoryInterface::class);
 
         // What "now" is for every service that asks; a test binds a
-        // FrozenClock. The models read Clock, which also carries the shop's
-        // timezone — a shop-day (an order number's year, a coupon's last
-        // day) is counted in it.
+        // FrozenClock. The models read Clock, pointed at this binding in
+        // boot(), which also carries the shop's timezone — a shop-day (an
+        // order number's year, a coupon's last day) is counted in it.
         $app->singleton(ClockInterface::class, SystemClock::class);
         Clock::setTimezone(self::configuredTimezone($config));
 

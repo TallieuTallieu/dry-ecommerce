@@ -10,6 +10,7 @@ use Oak\Contracts\Config\RepositoryInterface;
 use Oak\Contracts\Console\InputInterface;
 use Oak\Contracts\Console\OutputInterface;
 use Oak\Contracts\Container\ContainerInterface;
+use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\Cart\CartLifetime;
 use Tnt\Ecommerce\Order\DraftReaper;
 
@@ -22,15 +23,20 @@ class ReapDraftsCommand extends Command
 {
     private RepositoryInterface $config;
 
+    private ?ClockInterface $clock;
+
     /**
      * @param RepositoryInterface $config
      * @param ContainerInterface $app
+     * @param ClockInterface|null $clock What now is, handed to the reaper.
      */
     public function __construct(
         RepositoryInterface $config,
-        ContainerInterface $app
+        ContainerInterface $app,
+        ?ClockInterface $clock = null
     ) {
         $this->config = $config;
+        $this->clock = $clock;
 
         parent::__construct($app);
     }
@@ -91,6 +97,6 @@ class ReapDraftsCommand extends Command
      */
     protected function reaper(int $lifetimeDays): DraftReaper
     {
-        return new DraftReaper($lifetimeDays);
+        return new DraftReaper($lifetimeDays, $this->clock);
     }
 }

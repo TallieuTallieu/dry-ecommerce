@@ -2,6 +2,7 @@
 
 use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Oak\Dispatcher\Dispatcher;
+use Psr\Clock\ClockInterface;
 use Tests\Support\FakeCartRelease;
 use Tests\Support\FakePayment;
 use Tests\Support\FakeRedirector;
@@ -12,6 +13,7 @@ use Tnt\Ecommerce\Account\GuestUserResolver;
 use Tnt\Ecommerce\Cart\Cart;
 use Tnt\Ecommerce\Cart\CartRelease;
 use Tnt\Ecommerce\Cart\InMemoryCartStorage;
+use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Contracts\FulfillmentInterface;
 use Tnt\Ecommerce\Contracts\OrderReferenceInterface;
 use Tnt\Ecommerce\Contracts\UserResolverInterface;
@@ -76,6 +78,9 @@ function bootEcommerce(): DispatcherInterface
     // dispatch Paid with the container stopped. The tests about the release
     // itself bind their own and read it back.
     $app->singleton(CartRelease::class, FakeCartRelease::class);
+
+    // What register() binds; boot() hands it to Clock.
+    $app->singleton(ClockInterface::class, SystemClock::class);
 
     Oak\Facade::setContainer($app);
 

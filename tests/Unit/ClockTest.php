@@ -32,6 +32,7 @@ use Tnt\Ecommerce\Cart\InMemoryCartItem;
 use Tnt\Ecommerce\Cart\InMemoryCartStorage;
 use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Clock\FrozenClock;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Discount\CouponRefusal;
 use Tnt\Ecommerce\Fulfillment\InMemoryAttributeStorage;
@@ -254,3 +255,27 @@ it(
         );
     }
 );
+
+it('hands Clock to a service built without a clock', function (): void {
+    // Set after the services are built: they ask at each call, not once.
+    $reaper = new FakeDraftReaper(30, []);
+    $release = new FakeCartRelease();
+    $release->cart = $cart = new InMemoryCart();
+
+    Clock::set(frozenAt('2026-06-15 12:00:00'));
+
+    $order = new Order();
+    $order->id = 9;
+
+    $reaper->reap();
+    $release->release($order);
+
+    expect($reaper->askedCutoff)->toBe(1781524800 - 30 * 86400);
+    expect($cart->deleted)->toBe(1781524800);
+});
+
+it('does not hold a HeldClock, which would ask itself', function (): void {
+    Clock::set(new HeldClock());
+
+    expect(abs(Clock::time() - time()))->toBeLessThanOrEqual(1);
+});
