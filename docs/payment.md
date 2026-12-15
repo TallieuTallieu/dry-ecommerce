@@ -136,10 +136,10 @@ $order->getOutstanding(); // max(0, balance)
 
 The order reads its entries once and remembers them, so `getNet()` and its
 siblings, `hasCapture()` and `PaymentLedger::derive()` cost one query
-between them. Every write `PaymentLedger` makes is added to the order it
-holds, and every entry point (`start()`, `apply()`, `credit()`, `cancel()`,
-`recompute()`, `rebalance()`) first calls `$order->forgetPaymentEntries()`,
-so rows another request wrote, such as a webhook's, still count. Outside the
+between them. Every `PaymentLedger` entry point (`start()`, `apply()`,
+`credit()`, `cancel()`, `recompute()`, `rebalance()`) first calls
+`$order->forgetPaymentEntries()`, so rows another request wrote, such as a
+webhook's, still count. Outside the
 ledger the memo can be stale: a second instance of the same row in the same
 request does not see the first one's writes. Call `forgetPaymentEntries()`
 to read the table again.

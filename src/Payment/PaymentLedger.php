@@ -79,8 +79,7 @@ class PaymentLedger
             return;
         }
 
-        $this->append(
-            $order,
+        $this->write(
             $this->entry(
                 $order,
                 $provider,
@@ -209,7 +208,7 @@ class PaymentLedger
                 $entry->card_label = self::nonEmpty($report->cardLabel);
             }
 
-            $this->append($order, $entry);
+            $this->write($entry);
 
             $written[$key] = true;
         }
@@ -222,7 +221,7 @@ class PaymentLedger
                 EntryKind::StatusReported
             );
             $entry->status = $report->status->value;
-            $this->append($order, $entry);
+            $this->write($entry);
         }
 
         $this->recompute($order);
@@ -280,7 +279,7 @@ class PaymentLedger
         );
         $entry->amount = $movement->amount;
         $entry->reference = $movement->reference;
-        $this->append($order, $entry);
+        $this->write($entry);
 
         $this->recompute($order);
     }
@@ -589,21 +588,6 @@ class PaymentLedger
             OrderState::Canceled->value,
             OrderState::Draft->value
         ) === 1;
-    }
-
-    /**
-     * Write an entry of the order this ledger holds, and add it to that
-     * order's remembered entries — never through `$entry->order`, which
-     * would load a fresh copy.
-     *
-     * @param Order $order
-     * @param PaymentEntry $entry
-     * @return void
-     */
-    private function append(Order $order, PaymentEntry $entry): void
-    {
-        $this->write($entry);
-        $order->rememberPaymentEntry($entry);
     }
 
     /**

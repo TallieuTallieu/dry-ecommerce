@@ -630,22 +630,6 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Add an entry just written to the remembered list — only once the list
-     * is loaded, else the next read fetches it with the rest.
-     *
-     * @internal For {@see \Tnt\Ecommerce\Payment\PaymentLedger}.
-     *
-     * @param PaymentEntry $entry
-     * @return void
-     */
-    public function rememberPaymentEntry(PaymentEntry $entry): void
-    {
-        if ($this->paymentEntries !== null) {
-            $this->paymentEntries[] = $entry;
-        }
-    }
-
-    /**
      * The query behind {@see getPaymentEntries()}. A test seam: override it
      * to keep to memory. An order never saved has none.
      *

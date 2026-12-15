@@ -14,6 +14,8 @@ use Tests\Support\InMemoryPaymentLedger;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
+use Tnt\Ecommerce\Payment\Movement;
+use Tnt\Ecommerce\Payment\PaymentReport;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
@@ -78,18 +80,6 @@ it('reads the entries again once forgotten', function (): void {
     expect($order->fetches)->toBe(2);
 });
 
-it('remembers a written entry only once the list is loaded', function (): void {
-    $order = orderHoldingCapture(4000);
-
-    // Not loaded yet: the next read fetches it with the rest.
-    $order->rememberPaymentEntry(memoCapture(1000));
-    expect($order->getNet())->toBe(4000);
-
-    $order->rememberPaymentEntry(memoCapture(6000));
-    expect($order->getNet())->toBe(10000);
-    expect($order->fetches)->toBe(1);
-});
-
 it(
     'sees the rows another request wrote at each entry point',
     function (): void {
@@ -103,6 +93,61 @@ it(
 
         expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
         expect($ledger->balances[1])->toBe(0);
+    }
+);
+
+it(
+    'does not write again a capture another request applied meanwhile',
+    function (): void {
+        $ledger = new InMemoryPaymentLedger(new Dispatcher());
+        $order = orderHoldingCapture(4000);
+        expect($order->getNet())->toBe(4000);
+
+        // A webhook in another request wrote cap_1 behind this order's back:
+        // in the table, so writing it again breaks the unique key.
+        $capture = memoCapture(6000);
+        $capture->reference = 'cap_1';
+        $ledger->written[] = $capture;
+        $order->keepPaymentEntry($capture);
+
+        $ledger->apply(
+            $order,
+            'fake',
+            new PaymentReport('tr_1', PaymentStatus::Paid, [
+                new Movement(EntryKind::Captured, 'cap_1', 6000),
+            ])
+        );
+
+        expect($ledger->kinds())->toBe([
+            EntryKind::Captured->value,
+            EntryKind::StatusReported->value,
+        ]);
+        expect($order->getNet())->toBe(10000);
+    }
+);
+
+it(
+    'does not write again a credit another request gave meanwhile',
+    function (): void {
+        $ledger = new InMemoryPaymentLedger(new Dispatcher());
+        $order = orderHoldingCapture(10000);
+        expect($order->getNet())->toBe(10000);
+
+        // Another request credited code_1 behind this order's back: in the
+        // table, so writing it again breaks the unique key.
+        $credit = new PaymentEntry();
+        $credit->provider = 'coupon';
+        $credit->payment_id = 'code_1';
+        $credit->kind = EntryKind::Credited->value;
+        $credit->amount = 1000;
+        $credit->reference = 'code_1';
+        $ledger->written[] = $credit;
+        $order->keepPaymentEntry($credit);
+
+        $ledger->credit($order, 1000, 'coupon', 'code_1');
+
+        expect($ledger->kinds())->toBe([EntryKind::Credited->value]);
+        expect($order->getCredited())->toBe(1000);
     }
 );
 
