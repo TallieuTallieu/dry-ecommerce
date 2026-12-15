@@ -52,7 +52,9 @@ An order the shop ended after it was placed. It owes nothing, so all the
 money it kept is to give back, including money that arrives after the
 cancel; its payment status still says what the payment did, but it is never
 bought: money arriving does not make it an order to fulfil.
-_Avoid_: Canceled payment (the payment status `canceled`, the customer's)
+Its payment position reads "Canceled by shop".
+_Avoid_: Canceled payment (the payment status `canceled`, the customer's,
+which reads "Payment canceled")
 
 ## Discounts
 

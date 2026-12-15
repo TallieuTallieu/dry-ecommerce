@@ -204,8 +204,8 @@ every existing order from its entries.
 
 The payment status says what happened to the payment, and stays `paid` when a
 change of the total moves the balance. Staff need both in one word: the
-order's **payment position**. A canceled order's position is Canceled,
-whatever its money.
+order's **payment position**. A canceled order's position is Canceled
+("Canceled by shop"), whatever its money.
 
 ```php
 use Tnt\Ecommerce\Payment\PaymentPosition;
@@ -216,7 +216,7 @@ $order->getPaymentPosition()->label(); // 'Balance due'
 
 | State    | Status                          | Balance | Position           |
 | -------- | ------------------------------- | ------- | ------------------ |
-| canceled | any                             | any     | Canceled           |
+| canceled | any                             | any     | Canceled by shop   |
 | placed   | `pending`                       | any     | Open               |
 | placed   | `paid`                          | `0`     | Paid               |
 | placed   | `paid`                          | `> 0`   | Balance due        |
@@ -226,8 +226,8 @@ $order->getPaymentPosition()->label(); // 'Balance due'
 | placed   | `failed`, `canceled`, `expired` | any     | Not paid           |
 
 The payment status `canceled` is the payment's (the customer canceled at the
-provider), not the order's: it reads Not paid. Only the order state
-`canceled` reads Canceled.
+provider), not the order's: its label is "Payment canceled", and its
+position Not paid. Only the order state `canceled` reads "Canceled by shop".
 
 Only a paid order reads the balance. A refund on an unchanged total raises
 it, so a partially refunded order would read as owing when nothing is; the
@@ -240,8 +240,26 @@ The position reads the stored balance, as
 label and a list filter never disagree. `label()` gives the backend's
 English word and `style()` an `EnumView` label colour (Canceled is
 `STYLE_LABEL_ERROR`, red); `options()` gives both as `[value, label, style]`
-per position, for a list column or filter. A shop with a position of its
-own wraps the enum rather than extending it.
+per position, for a list column or filter
+([`PaymentPositionFilter`](admin.md#the-payment-position-filter) is that
+filter). A shop with a position of its own wraps the enum rather than
+extending it.
+
+The payment status has the same three for the status alone:
+
+| Status               | `label()`          | `style()` |
+| -------------------- | ------------------ | --------- |
+| `pending`            | Pending            | warning   |
+| `paid`               | Paid               | success   |
+| `failed`             | Failed             | error     |
+| `canceled`           | Payment canceled   | disabled  |
+| `expired`            | Expired            | disabled  |
+| `refunded`           | Refunded           | default   |
+| `partially_refunded` | Partially refunded | default   |
+
+`cameToNothing()` is true for `failed`, `canceled` and `expired`: no money
+arrived. `moneyArrived()` is true for `paid`, `partially_refunded` and
+`refunded`, part or all of it gone back since. `pending` is neither.
 
 ## A canceled order
 

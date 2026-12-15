@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tnt\Ecommerce\Payment;
 
+use dry\admin\component\EnumView;
+
 /**
  * Where the money for an order stands — the payment's state, not a
  * fulfillment status. Derived from the payment ledger and written only by
@@ -46,4 +48,89 @@ enum PaymentStatus: string
      * The order is still an order somebody paid for.
      */
     case PartiallyRefunded = 'partially_refunded';
+
+    /**
+     * The backend's word for it. Canceled reads "Payment canceled": the
+     * customer backed out of the payment, which is not the shop canceling
+     * the order ({@see PaymentPosition::Canceled}).
+     *
+     * @return string
+     */
+    public function label(): string
+    {
+        return match ($this) {
+            self::Pending => 'Pending',
+            self::Paid => 'Paid',
+            self::Failed => 'Failed',
+            self::Canceled => 'Payment canceled',
+            self::Expired => 'Expired',
+            self::Refunded => 'Refunded',
+            self::PartiallyRefunded => 'Partially refunded',
+        };
+    }
+
+    /**
+     * The backend's label colour: arrived, on its way, gone wrong, given
+     * back, or come to nothing.
+     *
+     * @return string One of EnumView's `STYLE_LABEL_*`
+     */
+    public function style(): string
+    {
+        return match ($this) {
+            self::Paid => EnumView::STYLE_LABEL_SUCCESS,
+            self::Pending => EnumView::STYLE_LABEL_WARNING,
+            self::Failed => EnumView::STYLE_LABEL_ERROR,
+            self::Refunded,
+            self::PartiallyRefunded
+                => EnumView::STYLE_LABEL_DEFAULT,
+            self::Canceled, self::Expired => EnumView::STYLE_LABEL_DISABLED,
+        };
+    }
+
+    /**
+     * `[value, label, style]` per status, as `EnumView` and dry's filters
+     * take them.
+     *
+     * @return list<array{0: string, 1: string, 2: string}>
+     */
+    public static function options(): array
+    {
+        return array_map(
+            static fn(self $status): array => [
+                $status->value,
+                $status->label(),
+                $status->style(),
+            ],
+            self::cases()
+        );
+    }
+
+    /**
+     * Whether the payment came to nothing: failed, canceled or expired. No
+     * money arrived on it.
+     *
+     * @return bool
+     */
+    public function cameToNothing(): bool
+    {
+        return match ($this) {
+            self::Failed, self::Canceled, self::Expired => true,
+            default => false,
+        };
+    }
+
+    /**
+     * Whether the money arrived: paid, and still so once part or all of it
+     * went back.
+     *
+     * @return bool
+     */
+    public function moneyArrived(): bool
+    {
+        return match ($this) {
+            self::Paid, self::PartiallyRefunded, self::Refunded => true,
+            default => false,
+        };
+    }
 }

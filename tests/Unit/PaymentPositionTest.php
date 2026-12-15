@@ -75,7 +75,7 @@ it('words every position for the backend, never as owing', function (): void {
         'Refunded',
         'Partially refunded',
         'Not paid',
-        'Canceled',
+        'Canceled by shop',
     ]);
 });
 

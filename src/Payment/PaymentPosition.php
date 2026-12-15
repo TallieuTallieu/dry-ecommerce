@@ -81,7 +81,9 @@ enum PaymentPosition: string
     }
 
     /**
-     * The backend's word for it.
+     * The backend's word for it. Canceled reads "Canceled by shop", apart
+     * from the payment status `canceled` ("Payment canceled"), which reads
+     * Not paid here.
      *
      * @return string
      */
@@ -95,7 +97,7 @@ enum PaymentPosition: string
             self::Refunded => 'Refunded',
             self::PartiallyRefunded => 'Partially refunded',
             self::NotPaid => 'Not paid',
-            self::Canceled => 'Canceled',
+            self::Canceled => 'Canceled by shop',
         };
     }
 
