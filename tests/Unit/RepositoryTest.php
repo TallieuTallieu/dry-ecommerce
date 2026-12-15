@@ -24,6 +24,7 @@ use Tnt\Ecommerce\Model\OrderItem;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Model\Stock;
 use Tnt\Ecommerce\Model\StockItem;
+use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Repository\AddressRepository;
 use Tnt\Ecommerce\Repository\CartItemRepository;
@@ -121,10 +122,10 @@ it('reads an account\'s order history in one query', function (): void {
             ' INNER JOIN `ecommerce_customer`' .
             ' ON `ecommerce_customer`.`id` = `ecommerce_order`.`customer`' .
             ' WHERE `ecommerce_customer`.`user` = ?' .
-            ' AND `ecommerce_order`.`state` != ?' .
+            ' AND `ecommerce_order`.`state` NOT IN (?, ?)' .
             ' ORDER BY `ecommerce_order`.`created` DESC'
     );
-    expect($builder->getParameters())->toBe([7, 'draft']);
+    expect($builder->getParameters())->toBe([7, '', 'draft']);
 });
 
 it('filters orders on their balance', function (
@@ -150,13 +151,13 @@ it('filters orders on their balance', function (
 
     expect($builder->getQuery())->toBe(
         'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
-            ' WHERE `ecommerce_order`.`state` != ?' .
+            ' WHERE `ecommerce_order`.`state` NOT IN (?, ?)' .
             ' AND `ecommerce_order`.`balance` ' .
             $operator .
             ' ?' .
             ' ORDER BY `ecommerce_order`.`created` DESC'
     );
-    expect($builder->getParameters())->toBe(['draft', 0]);
+    expect($builder->getParameters())->toBe(['', 'draft', 0]);
 })->with([
     'still owing' => ['owing', '>'],
     'to give back' => ['toGiveBack', '<'],
@@ -221,13 +222,13 @@ it('filters orders on one payment position', function (): void {
 
     expect($query)->toBe(
         'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
-            ' WHERE `ecommerce_order`.`state` != ?' .
+            ' WHERE `ecommerce_order`.`state` NOT IN (?, ?)' .
             ' AND  ( (`ecommerce_order`.`state` != ?' .
             ' AND `ecommerce_order`.`payment_status` = ?' .
             ' AND `ecommerce_order`.`balance` > ?) ) ' .
             ' ORDER BY `ecommerce_order`.`created` DESC'
     );
-    expect($parameters)->toBe(['draft', 'canceled', 'paid', 0]);
+    expect($parameters)->toBe(['', 'draft', 'canceled', 'paid', 0]);
 });
 
 it(
@@ -241,7 +242,7 @@ it(
 
         expect($query)->toBe(
             'SELECT `ecommerce_order`.* FROM `ecommerce_order`' .
-                ' WHERE `ecommerce_order`.`state` != ?' .
+                ' WHERE `ecommerce_order`.`state` NOT IN (?, ?)' .
                 ' AND  ( (`ecommerce_order`.`state` != ?' .
                 ' AND (`ecommerce_order`.`payment_status` IS NULL' .
                 ' OR `ecommerce_order`.`payment_status`' .
@@ -252,6 +253,7 @@ it(
                 ' ORDER BY `ecommerce_order`.`created` DESC'
         );
         expect($parameters)->toBe([
+            '',
             'draft',
             'canceled',
             'paid',
@@ -272,19 +274,18 @@ it('builds a term for every payment position', function (
     string $condition,
     array $bindings
 ): void {
-    // A paid order the ledger never balanced (NULL) counts as Paid, as
-    // PaymentPosition::of() reads it. sc-12664: a canceled order is in the
+    // sc-12664: a canceled order is in the
     // Canceled position and in no other, whatever its status and balance.
     [$query, $parameters] = positionQuery($position);
 
     expect($query)->toContain(' ( ' . $condition . ' ) ');
-    expect($parameters)->toBe(['draft', ...$bindings]);
+    expect($parameters)->toBe(['', 'draft', ...$bindings]);
 })->with([
     'paid' => [
         PaymentPosition::Paid,
         '(`ecommerce_order`.`state` != ?' .
         ' AND `ecommerce_order`.`payment_status` = ?' .
-        ' AND COALESCE(`ecommerce_order`.`balance`, 0) = ?)',
+        ' AND `ecommerce_order`.`balance` = ?)',
         ['canceled', 'paid', 0],
     ],
     'to give back' => [
@@ -325,6 +326,68 @@ it('names a position once however often it is asked for', function (): void {
     )->toBe(positionQuery(PaymentPosition::Refunded));
 });
 
+it('answers the same positions as a WHERE test of its own', function (
+    array $positions
+): void {
+    // PaymentPosition::sqlTest() is the filter's terms, for a query the
+    // shop writes itself (an OrderStats scope): the rule is written once.
+    [$query, $parameters] = positionQuery(...$positions);
+    $test = PaymentPosition::sqlTest(
+        array_values($positions),
+        'ecommerce_order'
+    );
+    $sql = (string) array_shift($test);
+
+    expect(str_replace(' ', '', $query))->toContain(str_replace(' ', '', $sql));
+    expect(array_slice($parameters, 2))->toBe($test);
+})->with([
+    'open' => [[PaymentPosition::Open]],
+    'paid' => [[PaymentPosition::Paid]],
+    'canceled' => [[PaymentPosition::Canceled]],
+    'still to pay' => [[PaymentPosition::Open, PaymentPosition::BalanceDue]],
+    'every position' => [PaymentPosition::cases()],
+]);
+
+it('qualifies a position test only when given a table', function (): void {
+    expect(PaymentPosition::sqlTest([PaymentPosition::Refunded], 'o'))->toBe([
+        '((`o`.`state` != ? AND `o`.`payment_status` = ?))',
+        'canceled',
+        'refunded',
+    ]);
+    expect(PaymentPosition::sqlTest([PaymentPosition::Refunded]))->toBe([
+        '((`state` != ? AND `payment_status` = ?))',
+        'canceled',
+        'refunded',
+    ]);
+    expect(PaymentPosition::sqlTest([]))->toBe(['FALSE']);
+});
+
+it('answers placed as a WHERE test, as placed() filters', function (): void {
+    // Not a draft — '' reads as one — so a project's own word is placed.
+    $repository = OrderRepository::create()->placed();
+
+    $method = new ReflectionMethod(
+        Tnt\Dbi\Repository::class,
+        'createQueryBuilder'
+    );
+    $builder = $method->invoke($repository);
+    assert($builder instanceof Tnt\Dbi\QueryBuilder);
+
+    $builder->selectAll();
+    $builder->build();
+
+    $test = OrderState::placedSqlTest('ecommerce_order');
+
+    expect($test)->toBe([
+        '`ecommerce_order`.`state` NOT IN (?, ?)',
+        '',
+        'draft',
+    ]);
+    expect($builder->getQuery())->toContain(' WHERE ' . $test[0] . ' ');
+    expect($builder->getParameters())->toBe(array_slice($test, 1));
+    expect(OrderState::placedSqlTest()[0])->toBe('`state` NOT IN (?, ?)');
+});
+
 it('composes forUser with the other order scopes', function (): void {
     // One repository call chain for a customer-facing history page: the
     // account's orders, drafts out, newest first (init()'s sort).
@@ -334,8 +397,8 @@ it('composes forUser with the other order scopes', function (): void {
 });
 
 it('composes the order state scopes fluently', function (): void {
-    // placed() for every list a shop shows — spelled "state != draft" so
-    // legacy rows, whose column holds '', stay in — drafts() for the reaper,
+    // placed() for every list a shop shows — spelled "not draft" so a state
+    // word of the project's own stays in — drafts() for the reaper,
     // updatedBefore() for its abandonment cutoff.
     $repository = OrderRepository::create();
 

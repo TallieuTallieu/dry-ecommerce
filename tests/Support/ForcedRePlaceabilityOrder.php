@@ -52,6 +52,13 @@ final class ForcedRePlaceabilityOrder extends Order
     }
 
     /**
+     * @param string $sql
+     * @param list<mixed> $params
+     * @return void
+     */
+    protected function writeColumns(string $sql, array $params): void {}
+
+    /**
      * @param CartItemInterface $cartItem
      * @return OrderItem
      */

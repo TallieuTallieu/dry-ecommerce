@@ -87,7 +87,7 @@ class PaymentLedger
         );
 
         $order->payment_id = $paymentId;
-        $order->save();
+        $order->saveColumns('payment_id');
 
         if ($outcome instanceof PaymentSettled) {
             $this->apply($order, $provider, $outcome->report);
@@ -556,7 +556,8 @@ class PaymentLedger
 
     /**
      * Write the state canceled and the balance together, only while the row
-     * is neither canceled nor a draft — the same compare-and-set as
+     * is placed — neither canceled nor a draft, '' being a draft too; a
+     * project's own word counts as placed — the same compare-and-set as
      * {@see moveStatus()}, so of two requests canceling the same order only
      * one cancels it. Columns alone rather than save(), for the reason
      * {@see writeBalance()} gives. A test seam like {@see write()}.
@@ -571,12 +572,13 @@ class PaymentLedger
             'UPDATE `' .
                 Order::get_full_table_name() .
                 '` SET state = ?, balance = ? WHERE id = ?' .
-                " AND COALESCE(state, '') NOT IN (?, ?)",
+                ' AND state NOT IN (?, ?, ?)',
             OrderState::Canceled->value,
             $balance,
             (int) $order->id,
-            OrderState::Canceled->value,
-            OrderState::Draft->value
+            '',
+            OrderState::Draft->value,
+            OrderState::Canceled->value
         ) === 1;
     }
 

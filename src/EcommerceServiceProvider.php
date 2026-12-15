@@ -70,7 +70,9 @@ use Tnt\Ecommerce\Revisions\DropAddressNameColumns;
 use Tnt\Ecommerce\Revisions\MakeCustomerUserUnique;
 use Tnt\Ecommerce\Revisions\MakeDiscountCodeUnique;
 use Tnt\Ecommerce\Revisions\MakeOrderCustomerNullable;
+use Tnt\Ecommerce\Revisions\MakeOrderBalanceNotNull;
 use Tnt\Ecommerce\Revisions\MakeOrderPlacementColumnsNullable;
+use Tnt\Ecommerce\Revisions\MakeOrderStateDefaultDraft;
 use Tnt\Ecommerce\Shop\Shop;
 use Tnt\Ecommerce\Tax\PriceConvention;
 use Tnt\Ecommerce\Tax\TaxPolicy;
@@ -126,6 +128,8 @@ class EcommerceServiceProvider extends ServiceProvider
                 MakeDiscountCodeUnique::class,
                 AddFulfillmentReductionToOrderTable::class,
                 AddBalanceToOrderTable::class,
+                MakeOrderStateDefaultDraft::class,
+                MakeOrderBalanceNotNull::class,
             ]);
 
             /** @var MigrationManager $manager */
