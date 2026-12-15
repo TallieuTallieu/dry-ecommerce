@@ -128,6 +128,23 @@ class OrderItem extends Model implements OrderItemInterface
     }
 
     /**
+     * The parent line's id, or null — read off the column, so the parent row
+     * is not loaded.
+     *
+     * @return int|null
+     */
+    public function getParentId(): ?int
+    {
+        $raw = $this[static::get_table() . '.parent'] ?? null;
+
+        if ($raw instanceof Model) {
+            return $raw->id;
+        }
+
+        return is_numeric($raw) ? (int) $raw : null;
+    }
+
+    /**
      * Point this line at its parent. Deliberately not on
      * {@see OrderItemInterface}, which is a read-only view of a frozen line:
      * the only caller is {@see Order}, copying the cart's link at placement

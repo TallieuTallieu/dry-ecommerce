@@ -571,9 +571,11 @@ it(
             'Position' => 'Canceled',
         ]);
 
+        // Written behind the order's back: it reads its entries once.
         $order->entries[] = ledgerEntry(EntryKind::Credited, [
             'amount' => 12000,
         ]);
+        $order->forgetPaymentEntries();
         $order->balance = 0;
 
         expect(summaryLines($order)['Credited'])->toBe('€ 120,00');

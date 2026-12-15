@@ -54,6 +54,8 @@ class PaymentLedger
         string $provider,
         PaymentOutcome $outcome
     ): void {
+        $order->forgetPaymentEntries();
+
         $paymentId = match (true) {
             $outcome instanceof PaymentRedirect => $outcome->paymentId,
             $outcome instanceof PaymentSettled => $outcome->report->paymentId,
@@ -77,7 +79,8 @@ class PaymentLedger
             return;
         }
 
-        $this->write(
+        $this->append(
+            $order,
             $this->entry(
                 $order,
                 $provider,
@@ -123,6 +126,8 @@ class PaymentLedger
         string $provider,
         PaymentReport $report
     ): void {
+        $order->forgetPaymentEntries();
+
         /** @var array<string, true> $written provider|kind|reference */
         $written = [];
 
@@ -204,7 +209,7 @@ class PaymentLedger
                 $entry->card_label = self::nonEmpty($report->cardLabel);
             }
 
-            $this->write($entry);
+            $this->append($order, $entry);
 
             $written[$key] = true;
         }
@@ -217,7 +222,7 @@ class PaymentLedger
                 EntryKind::StatusReported
             );
             $entry->status = $report->status->value;
-            $this->write($entry);
+            $this->append($order, $entry);
         }
 
         $this->recompute($order);
@@ -248,6 +253,8 @@ class PaymentLedger
         string $provider,
         string $reference
     ): void {
+        $order->forgetPaymentEntries();
+
         $movement = new Movement(EntryKind::Credited, $reference, $amount);
 
         foreach ($order->getPaymentEntries() as $entry) {
@@ -273,7 +280,7 @@ class PaymentLedger
         );
         $entry->amount = $movement->amount;
         $entry->reference = $movement->reference;
-        $this->write($entry);
+        $this->append($order, $entry);
 
         $this->recompute($order);
     }
@@ -295,6 +302,8 @@ class PaymentLedger
      */
     public function cancel(Order $order): void
     {
+        $order->forgetPaymentEntries();
+
         if ($order->getState() === OrderState::Draft) {
             throw NotPlaced::order($order);
         }
@@ -338,6 +347,7 @@ class PaymentLedger
      */
     public function recompute(Order $order): void
     {
+        $order->forgetPaymentEntries();
         $this->rebalance($order);
         $this->settle($order, $this->derive($order));
     }
@@ -354,6 +364,7 @@ class PaymentLedger
      */
     public function rebalance(Order $order): void
     {
+        $order->forgetPaymentEntries();
         $balance = $order->balanceFromEntries();
 
         $this->writeBalance($order, $balance);
@@ -578,6 +589,21 @@ class PaymentLedger
             OrderState::Canceled->value,
             OrderState::Draft->value
         ) === 1;
+    }
+
+    /**
+     * Write an entry of the order this ledger holds, and add it to that
+     * order's remembered entries — never through `$entry->order`, which
+     * would load a fresh copy.
+     *
+     * @param Order $order
+     * @param PaymentEntry $entry
+     * @return void
+     */
+    private function append(Order $order, PaymentEntry $entry): void
+    {
+        $this->write($entry);
+        $order->rememberPaymentEntry($entry);
     }
 
     /**

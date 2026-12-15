@@ -134,6 +134,16 @@ $order->getBalance(); // total − net, stored; see below
 $order->getOutstanding(); // max(0, balance)
 ```
 
+The order reads its entries once and remembers them, so `getNet()` and its
+siblings, `hasCapture()` and `PaymentLedger::derive()` cost one query
+between them. Every write `PaymentLedger` makes is added to the order it
+holds, and every entry point (`start()`, `apply()`, `credit()`, `cancel()`,
+`recompute()`, `rebalance()`) first calls `$order->forgetPaymentEntries()`,
+so rows another request wrote, such as a webhook's, still count. Outside the
+ledger the memo can be stale: a second instance of the same row in the same
+request does not see the first one's writes. Call `forgetPaymentEntries()`
+to read the table again.
+
 To read the ledger in the admin, see [Admin](admin.md). It is off until the
 project turns it on.
 
@@ -212,7 +222,14 @@ use Tnt\Ecommerce\Payment\PaymentPosition;
 
 $order->getPaymentPosition(); // PaymentPosition::BalanceDue, say
 $order->getPaymentPosition()->label(); // 'Balance due'
+$order->getBalanceDue(); // 2000: the balance, in this position only
+$order->getToGiveBack(); // 0
 ```
+
+`getBalanceDue()` and `getToGiveBack()` give the position's amount in
+positive cents, and 0 in any other position, so the figure and the label
+never disagree. `getToGiveBack()` also counts a canceled order's money: its
+balance below zero. A canceled order's balance due is 0.
 
 | State    | Status                          | Balance | Position           |
 | -------- | ------------------------------- | ------- | ------------------ |
@@ -251,6 +268,7 @@ is 0 − net. The money kept is what the shop gives back.
 
 ```php
 $ledger->cancel($order); // balance −net, position Canceled
+$order->getToGiveBack(); // net
 $ledger->credit($order, 10000, 'coupon', $code); // balance 0
 ```
 
