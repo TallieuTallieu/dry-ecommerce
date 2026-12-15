@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Payment;
 
 use dry\admin\component\EnumView;
+use dry\i18n\Translator;
 
 /**
  * Where the money for an order stands — the payment's state, not a
@@ -54,10 +55,16 @@ enum PaymentStatus: string
      * customer backed out of the payment, which is not the shop canceling
      * the order ({@see PaymentPosition::Canceled}).
      *
+     * @param Translator|null $translator Answers {@see translationKey()}
+     *                                   when it has it; else English.
      * @return string
      */
-    public function label(): string
+    public function label(?Translator $translator = null): string
     {
+        if ($translator !== null && $translator->has($this->translationKey())) {
+            return $translator->get($this->translationKey());
+        }
+
         return match ($this) {
             self::Pending => 'Pending',
             self::Paid => 'Paid',
@@ -67,6 +74,17 @@ enum PaymentStatus: string
             self::Refunded => 'Refunded',
             self::PartiallyRefunded => 'Partially refunded',
         };
+    }
+
+    /**
+     * The key a project's translations word it under: `ecommerce_`, the
+     * enum, and the value, as `ecommerce_payment_status_paid`.
+     *
+     * @return string
+     */
+    public function translationKey(): string
+    {
+        return 'ecommerce_payment_status_' . $this->value;
     }
 
     /**
@@ -92,14 +110,15 @@ enum PaymentStatus: string
      * `[value, label, style]` per status, as `EnumView` and dry's filters
      * take them.
      *
+     * @param Translator|null $translator As {@see label()} takes it.
      * @return list<array{0: string, 1: string, 2: string}>
      */
-    public static function options(): array
+    public static function options(?Translator $translator = null): array
     {
         return array_map(
             static fn(self $status): array => [
                 $status->value,
-                $status->label(),
+                $status->label($translator),
                 $status->style(),
             ],
             self::cases()

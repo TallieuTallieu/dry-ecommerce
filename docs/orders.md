@@ -71,7 +71,7 @@ nothing**: its balance is 0 − net, so whatever money it kept reads as to give
 back until it has gone back.
 
 ```php
-$ledger = $app->get(\Tnt\Ecommerce\Payment\PaymentLedger::class);
+$ledger = \Tnt\Ecommerce\Facade\Shop::ledger(); // the container's PaymentLedger
 
 $ledger->cancel($order); // state canceled, balance −net
 $ledger->credit($order, $order->getNet(), 'coupon', $code); // a code for it

@@ -74,7 +74,10 @@ nothing after it runs.
 
 ## The ledger
 
-One table, append-only. Nothing updates or deletes an entry.
+One table, append-only. Nothing updates or deletes an entry. `PaymentLedger`
+is its one writer, a container singleton; `Shop::ledger()`
+(`Tnt\Ecommerce\Facade\Shop`) hands it out where there is no container to
+ask.
 
 | Column       | Holds                                                                   |
 | ------------ | ----------------------------------------------------------------------- |
@@ -260,6 +263,21 @@ The payment status has the same three for the status alone:
 `cameToNothing()` is true for `failed`, `canceled` and `expired`: no money
 arrived. `moneyArrived()` is true for `paid`, `partially_refunded` and
 `refunded`, part or all of it gone back since. `pending` is neither.
+
+### Translated labels
+
+Both enums take a translator. `label()` and `options()` accept a
+`dry\i18n\Translator`; one that `has()` the case's key answers with its
+`get()`, and without one, or for a key it lacks, the English above stays.
+The key is `translationKey()`: `ecommerce_`, the enum and the value.
+
+```php
+PaymentStatus::Paid->translationKey(); // 'ecommerce_payment_status_paid'
+PaymentPosition::BalanceDue->translationKey(); // 'ecommerce_payment_position_balance_due'
+
+$order->getPaymentPosition()->label($translator); // 'Saldo te ontvangen', say
+PaymentStatus::options($translator); // translated labels, same values and styles
+```
 
 ## A canceled order
 

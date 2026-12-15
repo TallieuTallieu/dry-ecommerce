@@ -167,9 +167,28 @@ final class Money
     }
 
     /**
+     * Cents as a person reads euros, Belgian style: `-123456` ->
+     * `'−€ 1.234,56'`. The package's one euro display. See docs/money.md.
+     *
+     * @param int $cents
+     * @return string
+     */
+    public static function format(int $cents): string
+    {
+        [$units, $hundredths] = explode(
+            '.',
+            ltrim(self::toDecimal($cents), '-')
+        );
+
+        $thousands = strrev(implode('.', str_split(strrev($units), 3)));
+
+        return ($cents < 0 ? '−' : '') . '€ ' . $thousands . ',' . $hundredths;
+    }
+
+    /**
      * An amount of cents written out in units, exactly: `1225` -> `'12.25'`.
-     * Deliberately not a currency format — no symbol, no locale; it exists to
-     * replace `$cents / 100`. See docs/money.md.
+     * Not a currency format — no symbol, no locale; it exists to replace
+     * `$cents / 100`. To show euros, {@see format()}. See docs/money.md.
      *
      * @param int $cents
      * @return string

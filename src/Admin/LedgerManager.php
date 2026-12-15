@@ -147,7 +147,7 @@ class LedgerManager extends Manager
                     'Total',
                     'total',
                     self::ofOrder(
-                        static fn(Order $order): string => self::euros(
+                        static fn(Order $order): string => Money::format(
                             $order->getTotal()
                         )
                     )
@@ -156,7 +156,7 @@ class LedgerManager extends Manager
                     'Paid',
                     'ledger_paid',
                     self::ofOrder(
-                        static fn(Order $order): string => self::euros(
+                        static fn(Order $order): string => Money::format(
                             $order->getPaid()
                         )
                     )
@@ -165,7 +165,7 @@ class LedgerManager extends Manager
                     'Credited',
                     'ledger_credited',
                     self::ofOrder(
-                        static fn(Order $order): string => self::euros(
+                        static fn(Order $order): string => Money::format(
                             $order->getCredited()
                         )
                     )
@@ -174,7 +174,7 @@ class LedgerManager extends Manager
                     'Refunded',
                     'ledger_returned',
                     self::ofOrder(
-                        static fn(Order $order): string => self::euros(
+                        static fn(Order $order): string => Money::format(
                             $order->getReturned()
                         )
                     )
@@ -249,12 +249,12 @@ class LedgerManager extends Manager
             );
 
         if ($cents === 0 || !$worded) {
-            return self::euros($cents);
+            return Money::format($cents);
         }
 
         return $cents > 0
-            ? 'To come in ' . self::euros($cents)
-            : 'To give back ' . self::euros(-$cents);
+            ? 'To come in ' . Money::format($cents)
+            : 'To give back ' . Money::format(-$cents);
     }
 
     /**
@@ -339,7 +339,7 @@ class LedgerManager extends Manager
                 default => self::words($kind->value),
             } .
             ' ' .
-            self::euros(self::signed($entry));
+            Money::format(self::signed($entry));
 
         $method = self::method($entry);
 
@@ -349,19 +349,14 @@ class LedgerManager extends Manager
     /**
      * Cents in euros, for a person: `-123456` -> "−€ 1.234,56".
      *
+     * @deprecated Use {@see Money::format()}.
+     *
      * @param int $cents
      * @return string
      */
     public static function euros(int $cents): string
     {
-        [$units, $hundredths] = explode(
-            '.',
-            ltrim(Money::toDecimal($cents), '-')
-        );
-
-        $thousands = strrev(implode('.', str_split(strrev($units), 3)));
-
-        return ($cents < 0 ? '−' : '') . '€ ' . $thousands . ',' . $hundredths;
+        return Money::format($cents);
     }
 
     /**

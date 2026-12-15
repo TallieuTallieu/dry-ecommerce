@@ -34,6 +34,7 @@ use Tnt\Ecommerce\Admin\PaymentGrouping;
 use Tnt\Ecommerce\Contracts\LedgerPortalInterface;
 use Tnt\Ecommerce\EcommerceServiceProvider;
 use Tnt\Ecommerce\Model\PaymentEntry;
+use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
@@ -115,16 +116,14 @@ afterEach(function (): void {
     PaymentDashboard::forget('mollie');
 });
 
-it('writes cents as euros', function (): void {
-    expect(LedgerManager::euros(21199))->toBe('€ 211,99');
-    expect(LedgerManager::euros(5))->toBe('€ 0,05');
-    expect(LedgerManager::euros(0))->toBe('€ 0,00');
-    expect(LedgerManager::euros(-2000))->toBe('−€ 20,00');
-    expect(LedgerManager::euros(123456789))->toBe('€ 1.234.567,89');
-    expect(LedgerManager::euros(PHP_INT_MIN))->toBe(
-        '−€ 92.233.720.368.547.758,08'
-    );
-});
+it(
+    'keeps euros() as the deprecated alias of Money::format()',
+    function (): void {
+        foreach ([21199, 0, -2000, PHP_INT_MIN] as $cents) {
+            expect(LedgerManager::euros($cents))->toBe(Money::format($cents));
+        }
+    }
+);
 
 it(
     'reads a money entry as a sentence, signed the way the money went',

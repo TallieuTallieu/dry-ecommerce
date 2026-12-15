@@ -8,6 +8,7 @@ use dry\admin\component\Conditional;
 use dry\expr\Expr;
 use dry\orm\action\Execute;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\NotPlaced;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentLedger;
@@ -104,7 +105,7 @@ class CancelOrderAction extends Execute
                 ($kept > 0
                     ? sprintf(
                         ' %s was paid and is not refunded: refund it at the provider or credit it.',
-                        LedgerManager::euros($kept)
+                        Money::format($kept)
                     )
                     : ''),
         ];

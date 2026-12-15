@@ -135,7 +135,8 @@ unchanged total raises the balance, so a refunded order would read as owing
 its whole total. It never says "balance due", which is a paid order's payment
 position, shown on the line under it (see
 [Payment](payment.md#where-the-money-stands)).
-Amounts are euros, as the Ledger writes them (`LedgerManager::euros()`).
+Amounts are euros, as [`Money::format()`](money.md#showing-an-amount)
+writes them.
 
 ## The payment position filter
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Payment;
 
 use dry\admin\component\EnumView;
+use dry\i18n\Translator;
 use Tnt\Ecommerce\Order\OrderState;
 
 /**
@@ -85,10 +86,16 @@ enum PaymentPosition: string
      * from the payment status `canceled` ("Payment canceled"), which reads
      * Not paid here.
      *
+     * @param Translator|null $translator Answers {@see translationKey()}
+     *                                   when it has it; else English.
      * @return string
      */
-    public function label(): string
+    public function label(?Translator $translator = null): string
     {
+        if ($translator !== null && $translator->has($this->translationKey())) {
+            return $translator->get($this->translationKey());
+        }
+
         return match ($this) {
             self::Open => 'Open',
             self::Paid => 'Paid',
@@ -99,6 +106,17 @@ enum PaymentPosition: string
             self::NotPaid => 'Not paid',
             self::Canceled => 'Canceled by shop',
         };
+    }
+
+    /**
+     * The key a project's translations word it under: `ecommerce_`, the
+     * enum, and the value, as `ecommerce_payment_position_balance_due`.
+     *
+     * @return string
+     */
+    public function translationKey(): string
+    {
+        return 'ecommerce_payment_position_' . $this->value;
     }
 
     /**
@@ -127,14 +145,15 @@ enum PaymentPosition: string
      * `[value, label, style]` per position, as `EnumView` and dry's filters
      * take them.
      *
+     * @param Translator|null $translator As {@see label()} takes it.
      * @return list<array{0: string, 1: string, 2: string}>
      */
-    public static function options(): array
+    public static function options(?Translator $translator = null): array
     {
         return array_map(
             static fn(self $position): array => [
                 $position->value,
-                $position->label(),
+                $position->label($translator),
                 $position->style(),
             ],
             self::cases()
