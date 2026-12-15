@@ -611,8 +611,9 @@ class Order extends Model implements OrderInterface, TotalingInterface
 
     /**
      * The compare-and-set behind {@see markFulfilled()}: the column alone
-     * rather than save(), so a copy loaded earlier puts nothing back. A test
-     * seam.
+     * rather than save(), so a copy loaded earlier puts nothing back; the
+     * state test in the statement too, so a cancel since this copy loaded
+     * still refuses. A test seam.
      *
      * @param int $at
      * @return bool Whether this call set it
@@ -622,9 +623,12 @@ class Order extends Model implements OrderInterface, TotalingInterface
         return Connection::get()->update_query(
             'UPDATE `' .
                 self::get_full_table_name() .
-                '` SET fulfilled_at = ? WHERE id = ? AND fulfilled_at IS NULL',
+                '` SET fulfilled_at = ? WHERE id = ? AND fulfilled_at IS NULL' .
+                " AND COALESCE(state, '') NOT IN (?, ?)",
             $at,
-            (int) $this->id
+            (int) $this->id,
+            OrderState::Draft->value,
+            OrderState::Canceled->value
         ) === 1;
     }
 

@@ -300,7 +300,7 @@ class LedgerManager extends Manager
     }
 
     /**
-     * What an entry records, as a sentence: "Received € 211,99 · Bancontact",
+     * What an entry records, as a sentence: "Received € 211,99 · bancontact",
      * "Refunded −€ 20,00", "Mollie reported: Paid".
      *
      * @param PaymentEntry $entry
