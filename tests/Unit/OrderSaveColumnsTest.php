@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 use Tests\Support\ColumnWritingOrder;
+use Tnt\Ecommerce\Contracts\CustomerInterface;
 use Tnt\Ecommerce\Model\Customer;
 
 it('updates only the named columns and updated', function (): void {
@@ -46,6 +47,46 @@ it('writes a relation as its id, as save() does', function (): void {
 
     expect($sql)->toContain('SET `customer` = ?, `updated` = ?');
     expect($params[0])->toBe(31);
+});
+
+it('writes any object as its id, not only a dry model', function (): void {
+    // A project's customer that implements the contract on its own model.
+    $customer = new class implements CustomerInterface {
+        public int $id = 57;
+
+        public function getFirstName(): string
+        {
+            return '';
+        }
+
+        public function getLastName(): string
+        {
+            return '';
+        }
+
+        public function getEmail(): string
+        {
+            return '';
+        }
+
+        public function getCompanyName(): string
+        {
+            return '';
+        }
+
+        public function getVatNumber(): string
+        {
+            return '';
+        }
+    };
+
+    $order = new ColumnWritingOrder();
+    $order->id = 4;
+    $order->customer = $customer;
+
+    $order->saveColumns('customer');
+
+    expect($order->writes[0][1][0])->toBe(57);
 });
 
 it('writes an unset column as NULL', function (): void {

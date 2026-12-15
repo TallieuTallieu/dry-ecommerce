@@ -149,10 +149,11 @@ class Order extends Model implements OrderInterface, TotalingInterface
         $params = [];
 
         foreach ($columns as $column) {
-            // The raw column, as dry's save() writes it: a relation's model
-            // goes in as its id.
+            // The raw column, as dry's save() writes it: an object (a
+            // relation's model) goes in as its id.
             $value = $this[static::get_table() . '.' . $column] ?? null;
-            $params[] = $value instanceof Model ? $value->id : $value;
+            // @phpstan-ignore property.notFound (save() too takes any object's id)
+            $params[] = is_object($value) ? $value->id : $value;
         }
 
         $params[] = (int) $this->id;
