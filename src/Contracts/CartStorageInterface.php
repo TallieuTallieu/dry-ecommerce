@@ -144,6 +144,19 @@ interface CartStorageInterface
     public function setOrderId(?int $id): void;
 
     /**
+     * Point the cart at an order only if it still points where the caller
+     * last read — compare and set, so of two requests placing the same cart
+     * one links its order and the other sees which order won. With no cart
+     * yet nothing is claimed and null comes back.
+     *
+     * @param int $orderId
+     * @param int|null $expected The order the caller read the cart pointing
+     *                           at; null for none.
+     * @return int|null The order the cart points at now.
+     */
+    public function claimOrderId(int $orderId, ?int $expected): ?int;
+
+    /**
      * The fulfillment attributes collected for this cart — a delivery date, a
      * timeslot — as one bag. Empty when there is no cart or nothing was set.
      *

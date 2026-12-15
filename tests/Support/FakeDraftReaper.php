@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\DraftReaper;
@@ -29,10 +30,14 @@ final class FakeDraftReaper extends DraftReaper
     /**
      * @param int $lifetimeDays
      * @param array<int, Order> $drafts What the "query" will hand back.
+     * @param ClockInterface|null $clock
      */
-    public function __construct(int $lifetimeDays, array $drafts)
-    {
-        parent::__construct($lifetimeDays);
+    public function __construct(
+        int $lifetimeDays,
+        array $drafts,
+        ?ClockInterface $clock = null
+    ) {
+        parent::__construct($lifetimeDays, $clock);
 
         $this->drafts = $drafts;
     }

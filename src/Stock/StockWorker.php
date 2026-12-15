@@ -3,6 +3,8 @@
 namespace Tnt\Ecommerce\Stock;
 
 use Oak\Dispatcher\Facade\Dispatcher;
+use Psr\Clock\ClockInterface;
+use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\StockWorkerInterface;
 use Tnt\Ecommerce\Events\Stock\Decremented;
@@ -21,15 +23,22 @@ class StockWorker implements StockWorkerInterface
 {
     private ?Stock $stock = null;
 
+    private readonly ClockInterface $clock;
+
     /**
      * @param string $stockHid The `hid` of the stock row to count.
      * @param bool $allowNegative Whether this stock may hold less than none —
      *                            true for a shop that backorders.
+     * @param ClockInterface|null $clock What now is for `created` and
+     *                                   `updated`.
      */
     public function __construct(
         private readonly string $stockHid,
-        private readonly bool $allowNegative = false
-    ) {}
+        private readonly bool $allowNegative = false,
+        ?ClockInterface $clock = null
+    ) {
+        $this->clock = $clock ?? new SystemClock();
+    }
 
     /**
      * The stock this worker counts, or null when no stock carries its hid.
@@ -95,13 +104,13 @@ class StockWorker implements StockWorkerInterface
         $stockItem = $this->getStockItem($buyable);
 
         if ($stockItem !== null) {
-            $stockItem->updated = time();
+            $stockItem->updated = $this->clock->now()->getTimestamp();
             $stockItem->quantity = $stockItem->quantity + $quantity;
             $stockItem->save();
         } else {
             $stockItem = new StockItem();
-            $stockItem->created = time();
-            $stockItem->updated = time();
+            $stockItem->created = $this->clock->now()->getTimestamp();
+            $stockItem->updated = $this->clock->now()->getTimestamp();
             $stockItem->item_id = (int) $buyable->getId();
             $stockItem->item_class = get_class($buyable);
             $stockItem->stock = $stock;
@@ -147,7 +156,7 @@ class StockWorker implements StockWorkerInterface
             );
         }
 
-        $stockItem->updated = time();
+        $stockItem->updated = $this->clock->now()->getTimestamp();
         $stockItem->quantity = $remaining;
         $stockItem->save();
 

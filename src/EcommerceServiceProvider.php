@@ -2,6 +2,7 @@
 
 namespace Tnt\Ecommerce;
 
+use DateTimeZone;
 use dry\admin\Module;
 use dry\admin\Portal;
 use Oak\Contracts\Config\RepositoryInterface;
@@ -12,6 +13,7 @@ use Oak\Contracts\Dispatcher\EventInterface;
 use Oak\Migration\MigrationManager;
 use Oak\Migration\Migrator;
 use Oak\ServiceProvider;
+use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\Account\GuestUserResolver;
 use Tnt\Ecommerce\Admin\LedgerManager;
 use Tnt\Ecommerce\Cart\Cart;
@@ -19,6 +21,8 @@ use Tnt\Ecommerce\Cart\CartLifetime;
 use Tnt\Ecommerce\Cart\CartRelease;
 use Tnt\Ecommerce\Cart\CookieCartStorage;
 use Tnt\Ecommerce\Cart\SessionCartStorage;
+use Tnt\Ecommerce\Clock\Clock;
+use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Console\FillOrderUuidsCommand;
 use Tnt\Ecommerce\Console\ReapDraftsCommand;
 use Tnt\Ecommerce\Contracts\AttributeStorageInterface;
@@ -145,6 +149,13 @@ class EcommerceServiceProvider extends ServiceProvider
         // ContainerInterface::get() answers plain `object`; narrow once here.
         /** @var RepositoryInterface $config */
         $config = $app->get(RepositoryInterface::class);
+
+        // What "now" is for every service that asks; a test binds a
+        // FrozenClock. The models read Clock, which also carries the shop's
+        // timezone — a shop-day (an order number's year, a coupon's last
+        // day) is counted in it.
+        $app->singleton(ClockInterface::class, SystemClock::class);
+        Clock::setTimezone(self::configuredTimezone($config));
 
         // Singletons: a second instance of either would be a diverging copy
         // of per-request state. The attributes live on the cart row through
@@ -310,6 +321,29 @@ class EcommerceServiceProvider extends ServiceProvider
         $configured = $config->get($key);
 
         return is_int($configured) || is_float($configured) ? $configured : 0;
+    }
+
+    /**
+     * `ecommerce.timezone`, or null — PHP's default — when it is unset or
+     * not a timezone PHP knows.
+     *
+     * @param RepositoryInterface $config
+     * @return DateTimeZone|null
+     */
+    private static function configuredTimezone(
+        RepositoryInterface $config
+    ): ?DateTimeZone {
+        $configured = $config->get('ecommerce.timezone');
+
+        if (!is_string($configured) || $configured === '') {
+            return null;
+        }
+
+        try {
+            return new DateTimeZone($configured);
+        } catch (\Exception) {
+            return null;
+        }
     }
 
     /**

@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Tnt\Ecommerce\Cart;
 
+use dry\db\Connection;
+use dry\db\FetchException;
+use Psr\Clock\ClockInterface;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
 use Tnt\Ecommerce\Contracts\CartStorageInterface;
@@ -22,6 +26,12 @@ use Tnt\Ecommerce\Repository\CartItemRepository;
 abstract class DatabaseCartStorage implements CartStorageInterface
 {
     protected ?CartModel $cart = null;
+
+    /**
+     * What now is for the row's timestamps — set by a subclass's
+     * constructor; unset, {@see Clock} answers.
+     */
+    protected ?ClockInterface $clock = null;
 
     /**
      * The visitor's cart row, by whatever this storage keys on — or null.
@@ -86,14 +96,24 @@ abstract class DatabaseCartStorage implements CartStorageInterface
         }
 
         $cart = $this->newCartRow();
-        $cart->created = time();
-        $cart->updated = time();
+        $cart->created = $this->now();
+        $cart->updated = $this->now();
         $cart->token = bin2hex(random_bytes(16));
         $cart->save();
 
         $this->remember($cart);
 
         return $this->cart = $cart;
+    }
+
+    /**
+     * Now, as the integer the row's timestamps hold.
+     *
+     * @return int
+     */
+    protected function now(): int
+    {
+        return $this->clock?->now()->getTimestamp() ?? Clock::time();
     }
 
     /**
@@ -116,7 +136,7 @@ abstract class DatabaseCartStorage implements CartStorageInterface
      */
     protected function touch(CartModel $cart): void
     {
-        $cart->updated = time();
+        $cart->updated = $this->now();
         $cart->save();
     }
 
@@ -169,8 +189,8 @@ abstract class DatabaseCartStorage implements CartStorageInterface
         }
 
         $item = new CartItem();
-        $item->created = time();
-        $item->updated = time();
+        $item->created = $this->now();
+        $item->updated = $this->now();
         $item->cart = $cart;
         $item->item_id = (int) $buyable->getId();
         $item->item_class = get_class($buyable);
@@ -440,6 +460,85 @@ abstract class DatabaseCartStorage implements CartStorageInterface
         $cart->order = $id;
 
         $this->touch($cart);
+    }
+
+    /**
+     * One statement compares and sets, so two requests cannot both win; the
+     * answer is read back after it. A soft-deleted cart is never claimed.
+     *
+     * @param int $orderId
+     * @param int|null $expected
+     * @return int|null
+     */
+    public function claimOrderId(int $orderId, ?int $expected): ?int
+    {
+        $cart = $this->existingCart();
+
+        if ($cart === null) {
+            return null;
+        }
+
+        $this->claimRow((int) $cart->id, $orderId, $expected);
+
+        $order = $this->orderOfRow((int) $cart->id);
+
+        if ($order === null) {
+            // Released or gone meanwhile: read afresh, never save over it.
+            $this->cart = null;
+
+            return null;
+        }
+
+        return $cart->order = $order;
+    }
+
+    /**
+     * Point a living cart row at an order if it points at `$expected`.
+     *
+     * @param int $cartId
+     * @param int $orderId
+     * @param int|null $expected
+     * @return void
+     *
+     * @internal A seam for tests, not an extension point.
+     */
+    protected function claimRow(int $cartId, int $orderId, ?int $expected): void
+    {
+        Connection::get()->update_query(
+            'UPDATE `' .
+                CartModel::get_full_table_name() .
+                '` SET `order` = ?, `updated` = ? ' .
+                'WHERE `id` = ? AND `deleted` IS NULL AND `order` <=> ?',
+            $orderId,
+            $this->now(),
+            $cartId,
+            $expected
+        );
+    }
+
+    /**
+     * The order a living cart row points at, or null.
+     *
+     * @param int $cartId
+     * @return int|null
+     *
+     * @internal A seam for tests, not an extension point.
+     */
+    protected function orderOfRow(int $cartId): ?int
+    {
+        try {
+            $order = Connection::get()->query_first_field(
+                'order',
+                'SELECT `order` FROM `' .
+                    CartModel::get_full_table_name() .
+                    '` WHERE `id` = ? AND `deleted` IS NULL',
+                $cartId
+            );
+        } catch (FetchException) {
+            return null;
+        }
+
+        return is_numeric($order) ? (int) $order : null;
     }
 
     /**

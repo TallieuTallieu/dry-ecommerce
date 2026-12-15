@@ -4,8 +4,10 @@ namespace Tnt\Ecommerce\Cart;
 
 use Closure;
 use Oak\Dispatcher\Facade\Dispatcher;
+use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
+use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
@@ -32,9 +34,9 @@ use Tnt\Ecommerce\Model\Customer;
 use Tnt\Ecommerce\Model\DiscountCode;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\Order\Placement;
 use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\PaymentLedger;
-use Tnt\Ecommerce\Payment\PaymentRedirect;
 use Tnt\Ecommerce\Repository\DiscountCodeRepository;
 use Tnt\Ecommerce\Tax\TaxPolicy;
 
@@ -64,6 +66,8 @@ class Cart implements CartInterface, TotalingInterface
 
     private OrderReferenceInterface $references;
 
+    private ClockInterface $clock;
+
     /**
      * @param ShopInterface $shop
      * @param CartStorageInterface $storage
@@ -78,6 +82,8 @@ class Cart implements CartInterface, TotalingInterface
      * @param OrderReferenceInterface|null $references Makes `order_id`.
      *                                                Defaults to
      *                                                {@see RandomOrderReference}.
+     * @param ClockInterface|null $clock What now is for `created` and
+     *                                   `updated`.
      */
     public function __construct(
         ShopInterface $shop,
@@ -87,7 +93,8 @@ class Cart implements CartInterface, TotalingInterface
         PaymentLedger $ledger,
         RedirectorInterface $redirector,
         ?TaxPolicy $tax = null,
-        ?OrderReferenceInterface $references = null
+        ?OrderReferenceInterface $references = null,
+        ?ClockInterface $clock = null
     ) {
         $this->shop = $shop;
         $this->storage = $storage;
@@ -97,6 +104,7 @@ class Cart implements CartInterface, TotalingInterface
         $this->redirector = $redirector;
         $this->tax = $tax ?? new TaxPolicy();
         $this->references = $references ?? new RandomOrderReference();
+        $this->clock = $clock ?? new SystemClock();
     }
 
     /**
@@ -492,9 +500,37 @@ class Cart implements CartInterface, TotalingInterface
         ?Closure $callback = null
     ): OrderInterface {
         $order = $this->newOrder();
-        $order->created = time();
+        $order->created = $this->clock->now()->getTimestamp();
 
         return $this->place($order, $customer, $callback);
+    }
+
+    /**
+     * Place an order from this cart, as {@see placeWithoutRedirect()} does,
+     * and send the visitor to the provider's checkout when pay() asked for
+     * that. The shipped redirector exits.
+     *
+     * @param Order $order
+     * @param CustomerInterface|null $customer
+     * @param (Closure(OrderInterface): void)|null $callback
+     * @return OrderInterface
+     *
+     * @throws AlreadyPaid If money already arrived for this order.
+     * @throws AlreadyCanceled If the shop canceled it.
+     */
+    public function place(
+        Order $order,
+        ?CustomerInterface $customer = null,
+        ?Closure $callback = null
+    ): OrderInterface {
+        $placement = $this->placeWithoutRedirect($order, $customer, $callback);
+        $url = $placement->redirectUrl();
+
+        if ($url !== null) {
+            $this->redirector->redirect($url);
+        }
+
+        return $placement->order;
     }
 
     /**
@@ -506,24 +542,25 @@ class Cart implements CartInterface, TotalingInterface
      * left standing otherwise), makes the reference if there is none yet,
      * sets the state placed, links the cart to the order, dispatches
      * {@see Created}, calls pay() and records its outcome in the payment
-     * ledger — redirecting only for a {@see PaymentRedirect}. See
-     * docs/orders.md and docs/payment.md.
+     * ledger. Never redirects: the {@see Placement} says where the visitor
+     * goes, so the caller can commit first. See docs/orders.md and
+     * docs/payment.md.
      *
      * @param Order $order
      * @param CustomerInterface|null $customer
      * @param (Closure(OrderInterface): void)|null $callback
-     * @return OrderInterface
+     * @return Placement
      *
      * @throws AlreadyPaid If money already arrived for this order —
      *                     re-freezing it would rewrite what was paid for.
      * @throws AlreadyCanceled If the shop canceled it: a new basket is a new
      *                         order.
      */
-    public function place(
+    public function placeWithoutRedirect(
         Order $order,
         ?CustomerInterface $customer = null,
         ?Closure $callback = null
-    ): OrderInterface {
+    ): Placement {
         // One source of truth: a draft may always be placed (its money never
         // arrived — pay() only runs after placement), anything already placed
         // only while Order::isRePlaceable() says so. Loud rather than a
@@ -553,7 +590,7 @@ class Cart implements CartInterface, TotalingInterface
             $order->clearItems();
         }
 
-        $order->updated = time();
+        $order->updated = $this->clock->now()->getTimestamp();
         $order->total = $this->getTotal();
         $order->subtotal = $this->getSubTotal();
         $order->reduction = $this->getReduction();
@@ -652,13 +689,7 @@ class Cart implements CartInterface, TotalingInterface
         // Recorded before the redirect — the shipped redirector exits.
         $this->ledger->start($order, $this->payment->provider(), $outcome);
 
-        // Settled or refused: no redirect, the project's controller sends
-        // the visitor on.
-        if ($outcome instanceof PaymentRedirect) {
-            $this->redirector->redirect($outcome->checkoutUrl);
-        }
-
-        return $order;
+        return new Placement($order, $outcome);
     }
 
     /**

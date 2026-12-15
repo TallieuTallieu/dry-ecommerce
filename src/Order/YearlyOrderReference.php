@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Order;
 
 use dry\db\Connection;
+use Psr\Clock\ClockInterface;
+use Tnt\Ecommerce\Clock\Clock;
+use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Contracts\OrderReferenceInterface;
 use Tnt\Ecommerce\Model\Order;
 
@@ -23,6 +26,16 @@ class YearlyOrderReference implements OrderReferenceInterface
      */
     private const DIGITS = 5;
 
+    private ClockInterface $clock;
+
+    /**
+     * @param ClockInterface|null $clock What now is, for the year.
+     */
+    public function __construct(?ClockInterface $clock = null)
+    {
+        $this->clock = $clock ?? new SystemClock();
+    }
+
     /**
      * @param Order $order
      * @return string
@@ -39,15 +52,18 @@ class YearlyOrderReference implements OrderReferenceInterface
     }
 
     /**
-     * The year the order is placed in, in PHP's default timezone — the
-     * shop's. Not `Order.created`: a draft started on 31 December and placed
+     * The year the order is placed in, in the shop's timezone
+     * (`ecommerce.timezone`, else PHP's default). Not `Order.created`: a draft started on 31 December and placed
      * on 1 January belongs to the new year.
      *
      * @return int
      */
     protected function year(): int
     {
-        return (int) date('Y');
+        return (int) $this->clock
+            ->now()
+            ->setTimezone(Clock::timezone())
+            ->format('Y');
     }
 
     /**

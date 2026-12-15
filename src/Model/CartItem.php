@@ -5,6 +5,7 @@ namespace Tnt\Ecommerce\Model;
 use dry\orm\Model;
 use Tnt\Ecommerce\Cart\LineOptions;
 use Tnt\Ecommerce\Cart\Variants;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
 use Tnt\Ecommerce\Contracts\VariantInterface;
@@ -128,7 +129,7 @@ class CartItem extends Model implements CartItemInterface
     public function setQuantity(int $quantity)
     {
         $this->quantity = $quantity;
-        $this->updated = time();
+        $this->updated = Clock::time();
         $this->save();
     }
 

@@ -7,6 +7,7 @@ use dry\orm\Model;
 use Tnt\Ecommerce\Address\AddressType;
 use Tnt\Ecommerce\Address\FrozenAddress;
 use Tnt\Ecommerce\Cart\LineOptions;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\AddressInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
 use Tnt\Ecommerce\Contracts\CustomerInterface;
@@ -133,8 +134,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
     public function add(CartItemInterface $cartItem): OrderItem
     {
         $item = $this->newOrderItem();
-        $item->created = time();
-        $item->updated = time();
+        $item->created = Clock::time();
+        $item->updated = Clock::time();
         $item->order = $this;
         $item->quantity = $cartItem->getQuantity();
         $item->price = $cartItem->getPrice();

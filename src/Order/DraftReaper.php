@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tnt\Ecommerce\Order;
 
+use Psr\Clock\ClockInterface;
+use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Repository\CartRepository;
@@ -21,13 +23,19 @@ class DraftReaper
 {
     private int $lifetimeDays;
 
+    private ClockInterface $clock;
+
     /**
      * @param int $lifetimeDays `ecommerce.cart_lifetime` — the same clock the
      *                          cookie cart lives by.
+     * @param ClockInterface|null $clock What now is, to count back from.
      */
-    public function __construct(int $lifetimeDays)
-    {
+    public function __construct(
+        int $lifetimeDays,
+        ?ClockInterface $clock = null
+    ) {
         $this->lifetimeDays = $lifetimeDays;
+        $this->clock = $clock ?? new SystemClock();
     }
 
     /**
@@ -37,7 +45,8 @@ class DraftReaper
      */
     public function reap(): int
     {
-        $cutoff = time() - $this->lifetimeDays * 86400;
+        $cutoff =
+            $this->clock->now()->getTimestamp() - $this->lifetimeDays * 86400;
         $reaped = 0;
 
         foreach ($this->staleDrafts($cutoff) as $draft) {

@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Model;
 
 use DateTimeImmutable;
-use DateTimeZone;
 use dry\db\Connection;
 use dry\db\DuplicateEntryException;
 use dry\orm\Model;
 use InvalidArgumentException;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Contracts\ReachesDeliveryInterface;
 use Tnt\Ecommerce\Contracts\RefusesCouponInterface;
@@ -638,7 +638,7 @@ class Coupon extends Model implements
      */
     protected function now(): int
     {
-        return time();
+        return Clock::time();
     }
 
     /**
@@ -927,13 +927,13 @@ class Coupon extends Model implements
 
         if ($row === null) {
             $row = new DiscountCode();
-            $row->created = time();
+            $row->created = Clock::time();
             $row->coupon_class = self::class;
             $row->coupon_id = (int) $this->id;
         }
 
         $row->code = $code;
-        $row->updated = time();
+        $row->updated = Clock::time();
         $row->save();
 
         return $row;
@@ -1010,11 +1010,11 @@ class Coupon extends Model implements
             }
 
             if ((int) $this->created === 0) {
-                $this->created = time();
+                $this->created = Clock::time();
             }
         }
 
-        $this->updated = time();
+        $this->updated = Clock::time();
         $this->starts = $this->getStarts();
         $this->max_uses = $this->getMaxUses();
         $this->minimum = $this->getMinimum();
@@ -1041,7 +1041,7 @@ class Coupon extends Model implements
     private static function endOfDay(int $timestamp): int
     {
         return (new DateTimeImmutable('@' . $timestamp))
-            ->setTimezone(new DateTimeZone(date_default_timezone_get()))
+            ->setTimezone(Clock::timezone())
             ->setTime(23, 59, 59)
             ->getTimestamp();
     }

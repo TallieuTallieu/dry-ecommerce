@@ -156,7 +156,8 @@ into it with a fresh order:
     Only a `PaymentRedirect` sends the visitor away, through
     `RedirectorInterface`; after a settled or refused payment `place()`
     returns the order and the project's controller sends the visitor on. See
-    [Payment](payment.md#what-pay-answers).
+    [Payment](payment.md#what-pay-answers), and
+    [placing without a redirect](#placing-without-a-redirect).
 
 ## The discount it was placed with
 
@@ -198,6 +199,30 @@ $order = $cart->place($draft, $customer); // account — identity frozen anew
 fresh order — same money, same lines, same events, same `pay()` — and hands
 back the **same row**, never a sibling. A draft gets no events before this
 moment: `Created` means placement, not draft birth.
+
+### Placing without a redirect
+
+The shipped redirector sends the header and exits, so nothing after
+`place()` runs once a payment redirects — not a commit, not a lock release.
+`placeWithoutRedirect()` places exactly as `place()` does and hands back a
+`Tnt\Ecommerce\Order\Placement` instead of redirecting:
+
+```php
+$placement = $cart->placeWithoutRedirect($draft, $customer);
+
+$db->commit();
+
+$placement->order; // the placed order — the same row
+$placement->outcome; // what pay() answered: PaymentRedirect, PaymentSettled or PaymentRefused
+$url = $placement->redirectUrl(); // the provider's checkout, or null
+
+if ($url !== null) {
+    Response::redirect($url, 302);
+}
+```
+
+`place()` is that call plus the redirect through `RedirectorInterface`. It
+lives on `Cart`, not on `CartInterface`.
 
 ### Re-placement
 
@@ -383,9 +408,11 @@ then a five-digit counter that starts at 1 every January. Opt in under
 2700001, 2700002, …   in 2027
 ```
 
-- **The year is the placement's**, in PHP's default timezone, not
-  `Order.created`: a draft started on 31 December and placed on 1 January is
-  a `27` order.
+- **The year is the placement's**, in the shop's timezone
+  (`ecommerce.timezone`, else PHP's default — see
+  [installation](installation.md#configuration)), not `Order.created`: a
+  draft started on 31 December and placed on 1 January is a `27` order, and
+  so is one placed at 23:30 UTC on 31 December by a shop in Brussels.
 - **One statement claims a number.** The counter lives in
   `ecommerce_order_sequence`, one row per year; an upsert with
   `LAST_INSERT_ID(expr)` increments it and hands the value back to that
