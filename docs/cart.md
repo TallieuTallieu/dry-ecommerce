@@ -191,6 +191,12 @@ $preview->getTotal(); // cents, as the visitor's cart would add it up
 > sets through an in-memory cart lands on the visitor's basket, and one it
 > reads comes from there, session and all.
 
+> [!warning] Bind the cart as a class
+> `inMemory()` hands the container an `InMemoryCartStorage` for the cart's
+> storage. A `CartInterface` bound to a factory closure ignores that, so the
+> cart comes back on the visitor's storage. Bind it as a class name, as the
+> package does.
+
 ## The cart→order link
 
 `ecommerce_cart.order` is a nullable foreign key to the order the cart is (or
