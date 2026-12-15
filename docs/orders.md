@@ -143,8 +143,9 @@ $lock->run($order, function (Order $order) use ($ledger): void {
   outer transaction; only the outermost commits or rolls back. Take it from
   the container: it is a singleton, and a second instance would not know it
   is nested.
-- **Never inside your own transaction.** dry's `START TRANSACTION` would
-  commit yours. There, lock the row yourself with
+- **Never inside your own transaction.** MySQL refuses to change the
+  isolation level inside one, so `run()` throws before it starts a
+  transaction (else dry's `START TRANSACTION` would commit yours). There, lock the row yourself with
   `OrderRepository::create()->lock($id)`: it sends `SELECT … FOR UPDATE` and
   starts nothing, so the lock lasts until your transaction ends — outside a
   transaction it ends with the statement. It answers `null` when there is no

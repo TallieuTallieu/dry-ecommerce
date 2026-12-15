@@ -35,7 +35,8 @@ class OrderLock
      * lock, not the snapshot from before it. Nested inside another run(), it
      * locks and calls $fn within the outer transaction, which commits or
      * rolls back for both. Never call it inside a transaction of your own:
-     * dry's START TRANSACTION would commit yours. Call
+     * MySQL refuses to change the isolation level there, so it throws before
+     * starting one (else dry's START TRANSACTION would commit yours). Call
      * {@see OrderRepository::lock()} there instead.
      *
      * @template T
