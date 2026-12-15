@@ -37,6 +37,7 @@ use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
+use Tnt\Ecommerce\Payment\PaymentMethodLabel;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
 it(
@@ -113,6 +114,7 @@ function ledgerColumns(LedgerManager $manager): array
 
 afterEach(function (): void {
     PaymentDashboard::forget('mollie');
+    PaymentMethodLabel::forget('mollie');
 });
 
 it('writes cents as euros', function (): void {
@@ -136,7 +138,7 @@ it(
                     'method' => 'bancontact',
                 ])
             )
-        )->toBe('Received € 211,99 · Bancontact');
+        )->toBe('Received € 211,99 · bancontact');
 
         expect(
             LedgerManager::entry(
@@ -146,7 +148,7 @@ it(
                     'card_label' => 'Mastercard',
                 ])
             )
-        )->toBe('Received € 12,50 · Creditcard · Mastercard');
+        )->toBe('Received € 12,50 · creditcard · Mastercard');
 
         expect(
             LedgerManager::entry(
@@ -410,15 +412,34 @@ it(
 
         $entry->method = 'creditcard';
         $entry->card_label = 'Mastercard';
-        expect(LedgerManager::method($entry))->toBe('Creditcard · Mastercard');
+        expect(LedgerManager::method($entry))->toBe('creditcard · Mastercard');
 
         $entry->card_label = null;
-        expect(LedgerManager::method($entry))->toBe('Creditcard');
+        expect(LedgerManager::method($entry))->toBe('creditcard');
 
         $entry->method = null;
         expect(LedgerManager::method($entry))->toBeNull();
     }
 );
+
+it('reads the method in the provider\'s registered words', function (): void {
+    PaymentMethodLabel::register(
+        'mollie',
+        static fn(string $method, ?string $card): string => 'Kaart (' .
+            $card .
+            ')'
+    );
+
+    $entry = ledgerEntry(EntryKind::Captured, [
+        'amount' => 1250,
+        'method' => 'creditcard',
+        'card_label' => 'Mastercard',
+    ]);
+
+    expect(LedgerManager::entry($entry))->toBe(
+        'Received € 12,50 · Kaart (Mastercard)'
+    );
+});
 
 /**
  * The summary's lines, label => text, read for one order.

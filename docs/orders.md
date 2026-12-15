@@ -320,6 +320,40 @@ Two things worth knowing:
   can query the column directly; the key names are the method's own
   `requireAttributes()` names.
 
+## Remark, telephone and channel
+
+Three nullable columns most shops keep on an order, written by the project
+(`$order->remark = …`) like the draft's identity columns:
+
+| Column      | Type           | Reads                                                  |
+| ----------- | -------------- | ------------------------------------------------------ |
+| `remark`    | `text`         | `getRemark()`: the customer's remark                   |
+| `telephone` | `varchar(255)` | `getTelephone()`: the number the order was placed with |
+| `channel`   | `varchar(64)`  | `getChannel()`: where it came in, free text (`pos`, …) |
+
+Each reads `''` while unset. The package writes none of them.
+
+## Fulfilled
+
+`fulfilled_at` is when the order went out, in unix time; `getFulfilledAt()`
+reads it, `null` while it has not.
+
+```php
+$order->markFulfilled(); // true: this call marked it, now
+$order->markFulfilled(); // false: it already was
+```
+
+`Order::markFulfilled(?int $at = null): bool` sets it to `$at`, or `time()`:
+
+- **Once.** One `UPDATE … SET fulfilled_at … WHERE id = ? AND fulfilled_at IS NULL`,
+  never through `save()`. Of two requests marking the same order, one gets
+  `true`; marking again keeps the first time. Do not `save()` a copy of the
+  order loaded before the mark: it would put `NULL` back.
+- **Only a placed order.** A draft or a canceled order answers `false` and
+  writes nothing. A legacy order (state `''`) reads as placed.
+- **No undo, no event.** Nothing clears it, and nothing is dispatched: the
+  caller that got `true` does what follows.
+
 ## Payment status
 
 ```php

@@ -26,6 +26,7 @@ use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
+use Tnt\Ecommerce\Payment\PaymentMethodLabel;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
@@ -461,7 +462,8 @@ class LedgerManager extends Manager
 
     /**
      * How a capture was paid — the method, and the card's brand when there
-     * is one — or null on an entry that carries none.
+     * is one, in {@see PaymentMethodLabel}'s words — or null on an entry that
+     * carries none.
      *
      * @param PaymentEntry $entry
      * @return string|null
@@ -469,12 +471,14 @@ class LedgerManager extends Manager
     public static function method(PaymentEntry $entry): ?string
     {
         $method = $entry->getMethod();
-        $parts = array_filter([
-            $method === null ? null : self::words($method),
-            $entry->getCardLabel(),
-        ]);
 
-        return $parts === [] ? null : implode(' · ', $parts);
+        return $method === null
+            ? $entry->getCardLabel()
+            : PaymentMethodLabel::for(
+                $entry->provider,
+                $method,
+                $entry->getCardLabel()
+            );
     }
 
     /**

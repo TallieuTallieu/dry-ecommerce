@@ -346,7 +346,35 @@ $entry->getCardLabel();
   order captured before the columns existed. There is no backfill.
 
 The method is the provider's own vocabulary, unchecked. How it reads to a
-person ("Bancontact", "Kredietkaart") is the project's business.
+person ("Bancontact", "Kredietkaart") is the project's business, through
+`Tnt\Ecommerce\Payment\PaymentMethodLabel`:
+
+```php
+use Tnt\Ecommerce\Payment\PaymentMethodLabel;
+
+PaymentMethodLabel::for('mollie', 'pointofsale', 'Mastercard'); // 'pointofsale · Mastercard'
+
+PaymentMethodLabel::register(
+    'mollie',
+    static fn(string $method, ?string $card): string => match ($method) {
+        'bancontact' => 'Bancontact',
+        'creditcard' => 'Kredietkaart' . ($card === null ? '' : " ($card)"),
+        default => $method,
+    }
+);
+```
+
+- **Without a registration it reads as stored.** The provider's code, not
+  capitalised, and the card's brand after a middle dot (`·`) when there is one.
+- **A registration returns the whole text.** It gets the method and the
+  card's brand (or `null`), and what it answers is what shows, brand
+  included.
+- **Per provider; the last one wins.** Keyed like
+  `PaymentInterface::provider()`. Register it once per request, where you
+  register the [dashboard link](admin.md#a-link-to-the-providers-dashboard).
+  `forget($provider)` goes back to the stored words.
+
+The admin's [Ledger](admin.md#the-ledger) reads a capture's method through it.
 
 ## Deriving the status
 

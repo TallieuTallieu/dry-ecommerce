@@ -40,7 +40,7 @@ payment reads top-down as what happened to it. The footer says
 | --------------------- | ------------------------------------------------------------- |
 | `attempt_started`     | Attempt started, with a link to the provider's dashboard      |
 | `status_reported`     | Mollie reported: Paid                                         |
-| `captured`            | Received € 211,99 · Bancontact (the method, and a card brand) |
+| `captured`            | Received € 211,99 · bancontact (the method, and a card brand) |
 | `refunded`            | Refunded −€ 20,00                                             |
 | `refund_reversed`     | Refund reversed € 20,00                                       |
 | `chargeback`          | Charged back −€ 211,99                                        |
@@ -49,6 +49,8 @@ payment reads top-down as what happened to it. The footer says
 
 An amount is in euros, negative where the money went back to the customer. A
 kind added later reads as its own name, with its amount if it moves money.
+The method reads as stored unless the provider registered its words with
+[`PaymentMethodLabel`](payment.md#how-it-was-paid).
 The attempt and the reported statuses are muted, so the money stands out. An
 empty cell reads `-`. The view popup still shows every column as stored.
 

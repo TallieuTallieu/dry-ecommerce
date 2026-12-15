@@ -2,6 +2,7 @@
 
 namespace Tnt\Ecommerce\Model;
 
+use dry\db\Connection;
 use dry\db\FetchException;
 use dry\orm\Model;
 use Tnt\Ecommerce\Address\AddressType;
@@ -72,6 +73,10 @@ use Tnt\Ecommerce\Tax\PriceConvention;
  * @property string|null $shipping_postal_code
  * @property string|null $shipping_city
  * @property string|null $shipping_country
+ * @property string|null $remark
+ * @property string|null $telephone
+ * @property string|null $channel
+ * @property int|null $fulfilled_at
  * @property-read \dry\orm\relationship\HasMany $items
  */
 class Order extends Model implements OrderInterface, TotalingInterface
@@ -324,6 +329,46 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
+     * The customer's remark on the order.
+     *
+     * @return string
+     */
+    public function getRemark(): string
+    {
+        return (string) $this->remark;
+    }
+
+    /**
+     * The telephone number the order was placed with.
+     *
+     * @return string
+     */
+    public function getTelephone(): string
+    {
+        return (string) $this->telephone;
+    }
+
+    /**
+     * Where the order came in, in the shop's own words (`webshop`, `pos`, …).
+     *
+     * @return string
+     */
+    public function getChannel(): string
+    {
+        return (string) $this->channel;
+    }
+
+    /**
+     * When the order went out (unix time), or null while it has not.
+     *
+     * @return int|null
+     */
+    public function getFulfilledAt(): ?int
+    {
+        return $this->fulfilled_at === null ? null : (int) $this->fulfilled_at;
+    }
+
+    /**
      * @param FulfillmentInterface $fulfillmentMethod
      * @return mixed|void
      */
@@ -536,6 +581,51 @@ class Order extends Model implements OrderInterface, TotalingInterface
         // credited down to nothing is still one somebody paid for.
         return $this->getPaid() > 0 &&
             $this->getPaid() - $this->getReturned() <= 0;
+    }
+
+    /**
+     * Record that the order went out, once: `fulfilled_at` is set only while
+     * the row holds none, so of two requests marking the same order only one
+     * marks it. A draft or a canceled order is refused. No undo, no event.
+     * See docs/orders.md#fulfilled.
+     *
+     * @param int|null $at Unix time; now when null.
+     * @return bool Whether this call marked it
+     */
+    public function markFulfilled(?int $at = null): bool
+    {
+        if ($this->getState() !== OrderState::Placed) {
+            return false;
+        }
+
+        $at ??= time();
+
+        if (!$this->writeFulfilled($at)) {
+            return false;
+        }
+
+        $this->fulfilled_at = $at;
+
+        return true;
+    }
+
+    /**
+     * The compare-and-set behind {@see markFulfilled()}: the column alone
+     * rather than save(), so a copy loaded earlier puts nothing back. A test
+     * seam.
+     *
+     * @param int $at
+     * @return bool Whether this call set it
+     */
+    protected function writeFulfilled(int $at): bool
+    {
+        return Connection::get()->update_query(
+            'UPDATE `' .
+                self::get_full_table_name() .
+                '` SET fulfilled_at = ? WHERE id = ? AND fulfilled_at IS NULL',
+            $at,
+            (int) $this->id
+        ) === 1;
     }
 
     /**

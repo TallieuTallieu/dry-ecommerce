@@ -45,6 +45,7 @@ use Tnt\Ecommerce\Revisions\AddFulfillmentAttributesToOrderTable;
 use Tnt\Ecommerce\Revisions\AddFulfillmentReductionToOrderTable;
 use Tnt\Ecommerce\Revisions\AddIndexesToEcommerceTables;
 use Tnt\Ecommerce\Revisions\AddOptionsToLineTables;
+use Tnt\Ecommerce\Revisions\AddOrderDetailColumns;
 use Tnt\Ecommerce\Revisions\AddOrderLineIndexes;
 use Tnt\Ecommerce\Revisions\AddOrderStateColumn;
 use Tnt\Ecommerce\Revisions\AddParentToLineTables;
@@ -126,6 +127,7 @@ class EcommerceServiceProvider extends ServiceProvider
                 MakeDiscountCodeUnique::class,
                 AddFulfillmentReductionToOrderTable::class,
                 AddBalanceToOrderTable::class,
+                AddOrderDetailColumns::class,
             ]);
 
             /** @var MigrationManager $manager */
