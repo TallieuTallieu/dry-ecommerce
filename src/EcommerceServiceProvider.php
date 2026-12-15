@@ -34,6 +34,7 @@ use Tnt\Ecommerce\Contracts\UserResolverInterface;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Fulfillment\CartAttributeStorage;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\HttpRedirector;
 use Tnt\Ecommerce\Payment\NullPayment;
@@ -225,6 +226,10 @@ class EcommerceServiceProvider extends ServiceProvider
 
         // The one writer of the payment ledger and of payment_status.
         $app->singleton(PaymentLedger::class, PaymentLedger::class);
+
+        // A singleton: run() counts its nesting, and a second instance
+        // would open a second transaction inside the first.
+        $app->singleton(OrderLock::class, OrderLock::class);
 
         // Who is signed in. The default answers "nobody" — correct for a shop
         // with no accounts.

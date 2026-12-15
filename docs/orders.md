@@ -110,6 +110,50 @@ order. It keeps its
 reference, its lines and its frozen total: it is still a statement of what
 was ordered.
 
+## Locking an order
+
+Two requests that change the same order at the same moment — two staff
+edits, an edit and a cancel — overwrite each other unless they take turns.
+`OrderLock` makes them take turns: it locks the order's row, runs your
+change, and commits.
+
+```php
+$lock = $app->get(\Tnt\Ecommerce\Order\OrderLock::class);
+
+$lock->run($order, function (Order $order) use ($ledger): void {
+    $ledger->cancel($order); // the order as read under the lock
+});
+```
+
+`OrderLock::run(Order|int $order, callable $fn): mixed`:
+
+- **Its own transaction.** It sets the isolation level to read committed,
+  starts a transaction, locks the row with
+  `OrderRepository::lock()`, calls `$fn` with the order and commits. Read
+  committed so every read inside `$fn` sees what the request it waited for
+  committed, not a snapshot from before the wait.
+- **A fresh copy.** `$fn` gets the order read under the lock, not the one you
+  passed in; change that one. An id works too. No such row throws
+  `Tnt\Ecommerce\UnknownOrder`.
+- **All or nothing.** Anything `$fn` throws rolls the transaction back and is
+  rethrown. What `$fn` returns, `run()` returns. Events dispatched inside
+  `$fn` reach their listeners before the commit, as they do in your own
+  transaction.
+- **Nests.** A `run()` inside another `run()` locks and calls, inside the
+  outer transaction; only the outermost commits or rolls back. Take it from
+  the container: it is a singleton, and a second instance would not know it
+  is nested.
+- **Never inside your own transaction.** dry's `START TRANSACTION` would
+  commit yours. There, lock the row yourself with
+  `OrderRepository::create()->lock($id)`: it sends `SELECT … FOR UPDATE` and
+  starts nothing, so the lock lasts until your transaction ends — outside a
+  transaction it ends with the statement. It answers `null` when there is no
+  row.
+
+The payment webhook does **not** take the lock yet: a webhook can still land
+between your read and your write. Write money through `PaymentLedger`, whose
+single-column writes do not put back what a webhook changed.
+
 ## What placing writes
 
 In this order, in `Cart::place()` — and `Cart::checkout()`, which is one call
