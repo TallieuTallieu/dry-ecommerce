@@ -761,7 +761,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
             return false;
         }
 
-        $at ??= time();
+        $at ??= Clock::time();
 
         if (!$this->writeFulfilled($at)) {
             return false;
