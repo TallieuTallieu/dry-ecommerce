@@ -19,6 +19,7 @@ use Tnt\Ecommerce\Cart\CartLifetime;
 use Tnt\Ecommerce\Cart\CartRelease;
 use Tnt\Ecommerce\Cart\CookieCartStorage;
 use Tnt\Ecommerce\Cart\SessionCartStorage;
+use Tnt\Ecommerce\Console\FillOrderBalancesCommand;
 use Tnt\Ecommerce\Console\FillOrderUuidsCommand;
 use Tnt\Ecommerce\Console\ReapDraftsCommand;
 use Tnt\Ecommerce\Contracts\AttributeStorageInterface;
@@ -141,6 +142,7 @@ class EcommerceServiceProvider extends ServiceProvider
             $kernel = $app->get(KernelInterface::class);
             $kernel->registerCommand(ReapDraftsCommand::class);
             $kernel->registerCommand(FillOrderUuidsCommand::class);
+            $kernel->registerCommand(FillOrderBalancesCommand::class);
         }
     }
 
@@ -203,6 +205,10 @@ class EcommerceServiceProvider extends ServiceProvider
             $app->set(
                 FillOrderUuidsCommand::class,
                 FillOrderUuidsCommand::class
+            );
+            $app->set(
+                FillOrderBalancesCommand::class,
+                FillOrderBalancesCommand::class
             );
         }
 

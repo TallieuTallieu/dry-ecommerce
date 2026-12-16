@@ -199,9 +199,18 @@ refunded.
 filter. `balanceFromEntries()` works the figure out from the entries
 (`total − net`, or `0 − net` once canceled); it is what placement and
 `rebalance()` write. The column is `NOT NULL DEFAULT 0`: the revision that
-added it filled it for every existing order from its entries, and a project
-whose rows still hold `NULL` fills them before upgrading (see
-[From 1.x](from-1x.md)).
+added it filled it for every existing order from its entries. A project
+whose rows still hold `NULL` fills them **before** migrating, as the ledger
+would, with:
+
+```bash
+php oak ecommerce:fill-order-balances   # Wrote the balance of 744 orders.
+php oak migration migrate
+```
+
+The revision that makes the column `NOT NULL` refuses a table still holding
+`NULL`. The command reaches only rows without a balance, so it is safe to run
+again.
 
 ## Writing an order
 

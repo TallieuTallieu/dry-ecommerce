@@ -4,6 +4,7 @@ namespace Tnt\Ecommerce\Repository;
 
 use Tnt\Dbi\Criteria\Equals;
 use Tnt\Dbi\Criteria\GreaterThan;
+use Tnt\Dbi\Criteria\IsNull;
 use Tnt\Dbi\Criteria\LessThan;
 use Tnt\Dbi\Criteria\OrderBy;
 use Tnt\Dbi\QueryBuilder;
@@ -207,6 +208,19 @@ class OrderRepository extends Repository
     public function owing(): static
     {
         $this->addCriteria(new GreaterThan('balance', 0));
+
+        return $this;
+    }
+
+    /**
+     * Orders whose balance was never written: rows from before the ledger
+     * kept one. What `ecommerce:fill-order-balances` fills.
+     *
+     * @return static
+     */
+    public function withoutBalance(): static
+    {
+        $this->addCriteria(new IsNull('balance'));
 
         return $this;
     }
