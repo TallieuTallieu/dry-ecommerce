@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.27.0 - 2026-12-16
+
+### Features
+
+- **ecommerce:** Add a payment position filter, a cancel order action, and clearer payment labels
+
 ## 3.26.0 - 2026-12-16
 
 ### Features
