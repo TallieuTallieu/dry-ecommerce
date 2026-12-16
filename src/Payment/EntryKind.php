@@ -6,7 +6,7 @@ namespace Tnt\Ecommerce\Payment;
 
 /**
  * What one payment ledger entry records. Six kinds move money, the other
- * three record what happened around it. See docs/payment.md.
+ * four record what happened around it. See docs/payment.md.
  */
 enum EntryKind: string
 {
@@ -56,6 +56,13 @@ enum EntryKind: string
      * credited in full is still paid, not refunded.
      */
     case Credited = 'credited';
+
+    /**
+     * The shop abandoned the attempt and the provider said nothing of it:
+     * it reads canceled from then on, whatever status is reported, until
+     * money arrives on it.
+     */
+    case AttemptAbandoned = 'attempt_abandoned';
 
     /**
      * Whether an entry of this kind carries an amount.

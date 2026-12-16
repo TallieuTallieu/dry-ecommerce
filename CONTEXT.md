@@ -55,8 +55,15 @@ money it kept is to give back, including money that arrives after the
 cancel; its payment status still says what the payment did, but it is never
 bought: money arriving does not make it an order to fulfil.
 Its payment position reads "Canceled by shop".
-_Avoid_: Canceled payment (the payment status `canceled`, the customer's,
-which reads "Payment canceled")
+_Avoid_: Canceled payment (the payment status `canceled`, an attempt
+withdrawn by the shop or backed out of by the customer, which reads
+"Payment canceled")
+
+**Abandoned attempt**:
+A live payment attempt the shop ended, through the gateway when it can
+withdraw it. It reads canceled from then on, whatever is reported, but money
+that still arrives on it counts.
+_Avoid_: Withdrawn link, canceled attempt
 
 ## Discounts
 

@@ -84,24 +84,25 @@ ask.
 | `order`      | The order. Empty only on an `unknown_payment` entry.                    |
 | `provider`   | `PaymentInterface::provider()`.                                         |
 | `payment_id` | The provider's id for the attempt.                                      |
-| `kind`       | One of the nine kinds below (`EntryKind`).                              |
+| `kind`       | One of the ten kinds below (`EntryKind`).                               |
 | `status`     | The reported status, on a `status_reported` entry.                      |
 | `amount`     | Cents, zero or more, on a money entry. The kind says which way it went. |
 | `reference`  | The provider's own id for a money movement.                             |
 | `method`     | How the money was paid, on a `captured` entry. See below.               |
 | `card_label` | The card's brand, on a `captured` entry whose provider named one.       |
 
-| Kind                  | Written when                                                          |
-| --------------------- | --------------------------------------------------------------------- |
-| `attempt_started`     | `pay()` answered with a payment id. The first entry of every attempt. |
-| `status_reported`     | A report's status differs from that attempt's last reported status.   |
-| `captured`            | Money arrived.                                                        |
-| `refunded`            | Money went back.                                                      |
-| `refund_reversed`     | A refund was undone.                                                  |
-| `chargeback`          | The customer's bank took the money back.                              |
-| `chargeback_reversed` | A chargeback was undone.                                              |
-| `credited`            | Money went back other than by a refund. See [Credits](#credits).      |
-| `unknown_payment`     | A webhook named a payment id no attempt carries.                      |
+| Kind                  | Written when                                                                                                     |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `attempt_started`     | `pay()` answered with a payment id. The first entry of every attempt.                                            |
+| `status_reported`     | A report's status differs from that attempt's last reported status.                                              |
+| `captured`            | Money arrived.                                                                                                   |
+| `refunded`            | Money went back.                                                                                                 |
+| `refund_reversed`     | A refund was undone.                                                                                             |
+| `chargeback`          | The customer's bank took the money back.                                                                         |
+| `chargeback_reversed` | A chargeback was undone.                                                                                         |
+| `credited`            | Money went back other than by a refund. See [Credits](#credits).                                                 |
+| `unknown_payment`     | A webhook named a payment id no attempt carries.                                                                 |
+| `attempt_abandoned`   | The shop ended a live attempt the provider said nothing of. See [Abandoning an attempt](#abandoning-an-attempt). |
 
 **An attempt** is the set of entries sharing a `payment_id`. There is no
 attempts table. `ecommerce_order.payment_id` stays as the pointer to the
@@ -140,7 +141,8 @@ $order->getOutstanding(); // max(0, balance)
 The order reads its entries once and remembers them, so `getNet()` and its
 siblings, `hasCapture()` and `PaymentLedger::derive()` cost one query
 between them. Every `PaymentLedger` entry point (`start()`, `apply()`,
-`credit()`, `cancel()`, `recompute()`, `rebalance()`) first calls
+`credit()`, `receive()`, `abandon()`, `restart()`, `cancel()`,
+`recompute()`, `rebalance()`) first calls
 `$order->forgetPaymentEntries()`, so rows another request wrote, such as a
 webhook's, still count. Outside the
 ledger the memo can be stale: a second instance of the same row in the same
@@ -281,9 +283,9 @@ balance below zero. A canceled order's balance due is 0.
 | placed   | `refunded`                      | any     | Refunded           |
 | placed   | `failed`, `canceled`, `expired` | any     | Not paid           |
 
-The payment status `canceled` is the payment's (the customer canceled at the
-provider), not the order's: its label is "Payment canceled", and its
-position Not paid. Only the order state `canceled` reads "Canceled by shop".
+The payment status `canceled` is the payment's (withdrawn by the shop, or
+backed out of by the customer at the provider), not the order's: its label
+is "Payment canceled", and its position Not paid. Only the order state `canceled` reads "Canceled by shop".
 
 Only a paid order reads the balance. A refund on an unchanged total raises
 it, so a partially refunded order would read as owing when nothing is; the
@@ -403,6 +405,94 @@ writes one `credited` entry and recomputes.
 - **The project still issues the code.** The ledger records that the money
   went back; making the discount code is the project's.
 
+## Paying again
+
+A placed order that nobody has paid for can be paid again without
+re-placing it: the order keeps its lines, total and reference, and a fresh
+attempt starts through the gateway you pass.
+
+```php
+$outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettled or PaymentRefused
+```
+
+- **It accepts what [re-placement](orders.md#re-placement) accepts.** An
+  order paid in full or in part throws `AlreadyPaid`, a canceled one
+  `AlreadyCanceled`, a draft `NotPlaced`. A fully refunded order may be paid
+  again.
+- **A live attempt is abandoned first** ([below](#abandoning-an-attempt)),
+  so the customer cannot pay it as well. If the gateway reports it paid
+  meanwhile, that lands as paid and `restart()` throws `AlreadyPaid`.
+- **Then as a placement.** `payment_id` is cleared and the status derived
+  without a current attempt, `pay()` is called and its outcome recorded
+  through `start()`. A refused attempt reads `failed` and dispatches
+  `PaymentFailed` again, even on an order that was failed already.
+- **It redirects nowhere.** It returns what `pay()` answered: send the
+  visitor to a `PaymentRedirect`'s `checkoutUrl`, or mail it.
+
+## Abandoning an attempt
+
+`abandon($order)` ends the order's live attempt (`Order::hasLiveAttempt()`:
+it has one, and the status is still `pending`). Without one it does nothing.
+
+A gateway that can withdraw a payment at its provider implements the
+optional `CancelsPaymentInterface`:
+
+```php
+interface CancelsPaymentInterface
+{
+    public function cancel(string $paymentId): ?PaymentReport;
+}
+```
+
+The ledger asks the shop's gateway (`PaymentInterface`, which the container
+hands it) when it is the provider the attempt was started under, and
+applies what it reports, as `apply()` would:
+
+| `cancel()` reports              | The attempt reads                              |
+| ------------------------------- | ---------------------------------------------- |
+| `canceled`                      | `canceled`                                     |
+| an end it reached first         | that end (`expired`, `failed`)                 |
+| paid, with its capture          | `paid`: the money got there first              |
+| still `pending`, or `null`      | abandoned: one `attempt_abandoned`, `canceled` |
+| (the gateway has no `cancel()`) | abandoned: one `attempt_abandoned`, `canceled` |
+
+`PaymentCanceled` fires as for any attempt that reads `canceled`. An
+exception from `cancel()` (the provider could not be asked) writes nothing
+and leaves the attempt live.
+
+- **Abandoned is final for the status.** No report after it revives the
+  attempt: a later `pending`, `expired` or `failed` is recorded but the
+  attempt keeps reading `canceled`.
+- **Money still lands.** A capture on the abandoned attempt counts as on any
+  attempt. Alone it pays the order. On an order paid otherwise since (a
+  restart, money received) or canceled, it reads as
+  [to give back](#the-balance).
+
+## Money outside the gateway
+
+Money the shop took itself, at the counter or by bank transfer, is recorded
+as a capture under the provider `manual` (`PaymentLedger::PROVIDER_MANUAL`):
+
+```php
+$ledger->receive($order, 4500, 'cash'); // a reference is made
+$ledger->receive($order, 4500, 'transfer', 'bank-2026-118'); // your own
+```
+
+`receive(Order $order, int $amount, string $method, ?string $reference = null)`
+writes one `captured` entry and recomputes, so it pays the order and
+dispatches `Paid` as any capture does (not on a canceled order).
+
+- **Filed under its reference**, as a [credit](#credits) is: the order's
+  `payment_id`, its current attempt, stays as it was. With no reference one
+  is made (`manual_…`); with your own, receiving it twice writes nothing the
+  second time.
+- **The method is kept as given**, on the capture, so
+  `$order->getPaymentMethod()` answers it. See
+  [How it was paid](#how-it-was-paid).
+- **Abandon a live attempt first** when the customer should no longer pay it.
+  `receive()` leaves it open; money that still arrives on it reads as to give
+  back.
+
 ## How it was paid
 
 A report can say how the payment was paid: the provider's id for the method
@@ -445,13 +535,13 @@ capitalised, and the card's brand after a middle dot (`·`) when there is one
 write. There is no setter. The rule is checked top to bottom, and the first
 row that matches decides:
 
-| Entries say                                                                                    | Status                                               |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| A capture, and net ≥ the order's total                                                         | `paid`                                               |
-| The current attempt captured, or there is no current attempt: paid > 0 and paid − returned ≤ 0 | `refunded`                                           |
-| ...the same, returned > 0                                                                      | `partially_refunded`                                 |
-| ...the same, anything else (including no capture at all)                                       | `paid` (or `pending` when nothing was ever captured) |
-| The current attempt captured nothing of its own                                                | That attempt's last reported status, else `pending`  |
+| Entries say                                                                                    | Status                                                                                     |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A capture, and net ≥ the order's total                                                         | `paid`                                                                                     |
+| The current attempt captured, or there is no current attempt: paid > 0 and paid − returned ≤ 0 | `refunded`                                                                                 |
+| ...the same, returned > 0                                                                      | `partially_refunded`                                                                       |
+| ...the same, anything else (including no capture at all)                                       | `paid` (or `pending` when nothing was ever captured)                                       |
+| The current attempt captured nothing of its own                                                | `canceled` once it was abandoned, else that attempt's last reported status, else `pending` |
 
 The first row covers a free order: a €0 capture keeps net 0 ≥ total 0, so the
 order is paid. The last row covers a re-placed order waiting on its new
@@ -644,6 +734,14 @@ public function reportOf(string $paymentId): PaymentReport
 - **Say how it was paid, if the provider knows.** `method` and `cardLabel`
   are optional; a gateway that leaves them out still works, and its orders
   read no method. See [How it was paid](#how-it-was-paid).
+
+### cancel(): withdraw a payment, optionally
+
+Implement `CancelsPaymentInterface` when the provider can withdraw an open
+payment, so [abandoning](#abandoning-an-attempt) it really stops it taking
+money. Cancel it at the provider and report it as `reportOf()` would,
+including a capture when it was paid first. Return `null` when the provider
+says nothing; throw when it cannot be asked.
 
 ### What the project wires
 

@@ -30,7 +30,8 @@ enum PaymentStatus: string
     case Failed = 'failed';
 
     /**
-     * The customer backed out.
+     * The attempt was withdrawn by the shop or backed out of by the
+     * customer.
      */
     case Canceled = 'canceled';
 
@@ -52,8 +53,9 @@ enum PaymentStatus: string
 
     /**
      * The backend's word for it. Canceled reads "Payment canceled": the
-     * customer backed out of the payment, which is not the shop canceling
-     * the order ({@see PaymentPosition::Canceled}).
+     * payment was withdrawn by the shop or backed out of by the customer,
+     * which is not the shop canceling the order
+     * ({@see PaymentPosition::Canceled}).
      *
      * @param Translator|null $translator Answers {@see translationKey()}
      *                                   when it has it; else English.
