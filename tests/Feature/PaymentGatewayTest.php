@@ -467,6 +467,7 @@ function placedOrder(): InMemoryOrder
     $order = new InMemoryOrder();
     $order->state = OrderState::Placed->value;
     $order->total = 10000;
+    $order->balance = 10000; // as place() writes it
     $order->save();
 
     return $order;

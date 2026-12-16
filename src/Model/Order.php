@@ -2,8 +2,10 @@
 
 namespace Tnt\Ecommerce\Model;
 
+use dry\db\Connection;
 use dry\db\FetchException;
 use dry\orm\Model;
+use InvalidArgumentException;
 use Tnt\Ecommerce\Address\AddressType;
 use Tnt\Ecommerce\Address\FrozenAddress;
 use Tnt\Ecommerce\Cart\LineOptions;
@@ -128,6 +130,97 @@ class Order extends Model implements OrderInterface, TotalingInterface
         $this->assignUuid();
 
         parent::save();
+    }
+
+    /**
+     * Write only these columns of the row, and `updated`, as this model holds
+     * them. A whole save() writes back every column as this request read it,
+     * so a payment status or a staff edit committed since would be undone.
+     * An order never saved has no row to update: it is inserted whole. See
+     * docs/payment.md#writing-an-order.
+     *
+     * @param string ...$columns
+     * @return void
+     *
+     * @throws InvalidArgumentException For a name that is not a plain column,
+     *                                  or `id`.
+     */
+    public function saveColumns(string ...$columns): void
+    {
+        $columns = array_values(array_unique([...$columns, 'updated']));
+
+        foreach ($columns as $column) {
+            if (
+                !preg_match('/^[a-z0-9_]+$/i', $column) ||
+                strtolower($column) === 'id'
+            ) {
+                throw new InvalidArgumentException(
+                    sprintf(
+                        'Not a column saveColumns() can write: "%s"',
+                        $column
+                    )
+                );
+            }
+        }
+
+        $this->updated = time();
+
+        if ($this->id === null) {
+            $this->save();
+
+            return;
+        }
+
+        $params = [];
+
+        foreach ($columns as $column) {
+            // The raw column, as dry's save() writes it: an object (a
+            // relation's model) goes in as its id.
+            $value = $this[static::get_table() . '.' . $column] ?? null;
+            // @phpstan-ignore property.notFound (save() too takes any object's id)
+            $params[] = is_object($value) ? $value->id : $value;
+        }
+
+        $params[] = (int) $this->id;
+
+        $this->writeColumns(
+            'UPDATE `' .
+                static::get_full_table_name() .
+                '` SET `' .
+                implode('` = ?, `', $columns) .
+                '` = ? WHERE `id` = ?',
+            $params
+        );
+    }
+
+    /**
+     * Run the UPDATE {@see saveColumns()} built. A test seam: override it to
+     * keep the row in memory.
+     *
+     * @param string $sql
+     * @param list<mixed> $params
+     * @return void
+     */
+    protected function writeColumns(string $sql, array $params): void
+    {
+        Connection::get()->update_query($sql, ...$params);
+    }
+
+    /**
+     * The columns {@see freezeCustomer()} writes: who placed the order and
+     * both address snapshots.
+     *
+     * @return list<string>
+     */
+    public static function frozenIdentityColumns(): array
+    {
+        $columns = ['first_name', 'last_name', 'email', 'company', 'vat'];
+
+        foreach (AddressType::cases() as $type) {
+            $columns = [...$columns, ...$type->columns()];
+        }
+
+        return $columns;
     }
 
     /**
@@ -551,17 +644,23 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Draft, placed or canceled. A column this package cannot read — legacy
-     * `''`, or an unknown word — reads as {@see OrderState::Placed}: every order from
-     * before the state existed was a real one, exactly as
-     * {@see getPaymentStatus()} reads legacy rows as the status that claims
-     * nothing. See docs/orders.md.
+     * Draft, placed or canceled. An empty column reads as
+     * {@see OrderState::Draft}, as the column's default says; a word this
+     * package does not know — a project's own — reads as
+     * {@see OrderState::Placed}, as the repository's SQL reads it. See
+     * docs/orders.md.
      *
      * @return OrderState
      */
     public function getState(): OrderState
     {
-        return OrderState::tryFrom((string) $this->state) ?? OrderState::Placed;
+        $state = (string) $this->state;
+
+        if ($state === '') {
+            return OrderState::Draft;
+        }
+
+        return OrderState::tryFrom($state) ?? OrderState::Placed;
     }
 
     /**
@@ -800,27 +899,22 @@ class Order extends Model implements OrderInterface, TotalingInterface
      * The frozen total less the money kept, in cents: above zero still owed,
      * below zero to give back. Read from the column
      * {@see \Tnt\Ecommerce\Payment\PaymentLedger} writes, so a list can
-     * filter on it; computed from the entries while the column is still
-     * empty — a draft, or a row the ledger has not touched. See
+     * filter on it and a label never disagrees with it. See
      * docs/payment.md#the-balance.
      *
      * @return int
      */
     public function getBalance(): int
     {
-        if ($this->balance !== null) {
-            return (int) $this->balance;
-        }
-
-        return $this->balanceFromEntries();
+        return (int) $this->balance;
     }
 
     /**
      * The balance as the entries and the state say it, ignoring the stored
      * column: the frozen total less net, or nothing less net once canceled —
      * a canceled order owes nothing, so all it kept is to give back. What
-     * {@see \Tnt\Ecommerce\Payment\PaymentLedger::rebalance()} writes and
-     * {@see getBalance()} falls back on.
+     * {@see \Tnt\Ecommerce\Payment\PaymentLedger::rebalance()} and
+     * {@see \Tnt\Ecommerce\Cart\Cart::place()} write.
      *
      * @return int
      */
@@ -855,7 +949,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
     {
         return PaymentPosition::of(
             $this->getPaymentStatus(),
-            $this->balance === null ? null : (int) $this->balance,
+            (int) $this->balance,
             $this->getState()
         );
     }

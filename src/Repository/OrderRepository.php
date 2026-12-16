@@ -4,8 +4,8 @@ namespace Tnt\Ecommerce\Repository;
 
 use Tnt\Dbi\Criteria\Equals;
 use Tnt\Dbi\Criteria\GreaterThan;
+use Tnt\Dbi\Criteria\IsNull;
 use Tnt\Dbi\Criteria\LessThan;
-use Tnt\Dbi\Criteria\NotEquals;
 use Tnt\Dbi\Criteria\OrderBy;
 use Tnt\Dbi\QueryBuilder;
 use Tnt\Ecommerce\Model\Customer;
@@ -153,21 +153,24 @@ class OrderRepository extends Repository
      * Only placed orders — canceled ones too, since they were placed. Every
      * list an admin or a customer sees should go through this: a draft is a
      * half-filled form, not an order, and must not show up anywhere an order
-     * does. Spelled "not draft" rather than
-     * "= placed" so legacy rows — whose column holds '' but which were all
-     * real orders — stay in. See docs/orders.md.
+     * does. Spelled "not draft" rather than "= placed", as
+     * {@see OrderState::placedSqlTest()} is: a word the package does not know
+     * — a project's own — counts as placed, an empty column as a draft. See
+     * docs/orders.md.
      *
      * @return static
      */
     public function placed(): static
     {
-        $this->addCriteria(new NotEquals('state', OrderState::Draft->value));
+        $this->addCriteria(new NotIn('state', ['', OrderState::Draft->value]));
 
         return $this;
     }
 
     /**
      * Only drafts — what the reaper deletes, and nothing a list should show.
+     * The word `draft` alone: an empty state reads as a draft, but may be a
+     * real order a project has not fixed yet, and the reaper deletes.
      *
      * @return static
      */
@@ -215,8 +218,7 @@ class OrderRepository extends Repository
     /**
      * Orders in any of the given payment positions: canceled, else the
      * status, and for a paid order its balance, as
-     * {@see Order::getPaymentPosition()} reads them. A paid order whose
-     * balance is NULL counts as Paid. "Still to
+     * {@see Order::getPaymentPosition()} reads them. "Still to
      * pay" for a shop's desk is `withPaymentPosition(Open, BalanceDue)`. See
      * docs/orders.md#filtering-by-payment-position.
      *
@@ -239,15 +241,26 @@ class OrderRepository extends Repository
      * Orders that still owe money: a balance above zero. Whether only paid
      * orders count is the caller's to add ({@see withPaymentStatus()}) — a
      * pending order owes its whole total too. A canceled order never matches:
-     * it owes nothing. An order whose balance the ledger never wrote holds
-     * NULL and matches neither this nor {@see toGiveBack()}. See
-     * docs/payment.md#the-balance.
+     * it owes nothing. See docs/payment.md#the-balance.
      *
      * @return static
      */
     public function owing(): static
     {
         $this->addCriteria(new GreaterThan('balance', 0));
+
+        return $this;
+    }
+
+    /**
+     * Orders whose balance was never written: rows from before the ledger
+     * kept one. What `ecommerce:fill-order-balances` fills.
+     *
+     * @return static
+     */
+    public function withoutBalance(): static
+    {
+        $this->addCriteria(new IsNull('balance'));
 
         return $this;
     }

@@ -221,10 +221,14 @@ it('builds an order id on the id the first save gave it', function (): void {
 
     $order = $cart->placed();
 
-    // Saved twice by placement, and the second is not ceremony: order_id
-    // needs the id, and the id only exists once the row has been written.
-    // The third is the ledger pointing the order at its payment attempt.
-    expect($order->saveCount)->toBe(3);
+    // Inserted once, then order_id written alone, and that is not ceremony:
+    // order_id needs the id, and the id only exists once the row has been
+    // written. Then the ledger points the order at its payment attempt.
+    expect($order->saveCount)->toBe(1);
+    expect($order->columnSaves)->toBe([
+        ['order_id', 'updated'],
+        ['payment_id', 'updated'],
+    ]);
     expect($order->order_id)->toStartWith($order->id . '-');
 
     // One fixed shape, every time. The `+` and the exact count are the point:
@@ -232,6 +236,27 @@ it('builds an order id on the id the first save gave it', function (): void {
     // roughly one order in four, so a quarter of references ended on a bare
     // underscore and read as truncated.
     expect($order->order_id)->toMatch('/^\d+-[0-9A-HJKMNP-TV-Z]{10}$/');
+});
+
+it('inserts a new order with its balance written', function (): void {
+    // place() writes the balance itself, so a new row never inserts NULL:
+    // nothing paid yet, so the whole total is still to come in.
+    // Read on Created, before the ledger writes anything.
+    [$cart] = makeCheckoutCart();
+    $inserted = null;
+
+    Oak\Dispatcher\Facade\Dispatcher::addListener(
+        Tnt\Ecommerce\Events\Order\Created::class,
+        function () use ($cart, &$inserted): void {
+            $inserted = $cart->placed()->balance;
+        }
+    );
+
+    $cart->add(new FakeBuyable('1', 2000));
+    $cart->checkout();
+
+    expect($cart->placed()->saveCount)->toBe(1);
+    expect($inserted)->toBe(2000);
 });
 
 it(

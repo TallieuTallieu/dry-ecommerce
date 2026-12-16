@@ -3,6 +3,7 @@
 use dry\util\Period;
 use Tnt\Ecommerce\Order\OrderFigures;
 use Tnt\Ecommerce\Order\OrderStats;
+use Tnt\Ecommerce\Payment\PaymentPosition;
 
 /**
  * Orders over a period: one query, each order into its bucket.
@@ -22,10 +23,19 @@ test(
         expect($sql)->toContain('GROUP BY `bucket`');
         expect(substr_count($sql, '?'))->toBe(count($parameters));
 
-        // sc-12664: placed and legacy '' only, so a canceled order is not
-        // counted.
+        // Placed means neither a draft ('' reads as one) nor canceled, so a
+        // state word of the project's own counts and a canceled order not.
         [$from, $to] = $period->span();
-        expect(array_slice($parameters, -4))->toBe(['placed', '', $from, $to]);
+        expect($sql)->toContain(
+            '`state` NOT IN (?, ?, ?) AND `created` >= ? AND `created` < ?'
+        );
+        expect(array_slice($parameters, -5))->toBe([
+            '',
+            'draft',
+            'canceled',
+            $from,
+            $to,
+        ]);
     }
 );
 
@@ -47,6 +57,22 @@ test('a shop narrows the orders with a scope of its own', function () {
     expect($sql)->toContain('AND (`canceled` IS NULL AND `x` <> ?)');
     expect($sql)->toContain('0 AS `bucket`');
     expect(end($parameters))->toBe('y');
+    expect(substr_count($sql, '?'))->toBe(count($parameters));
+});
+
+test('a shop scopes the figures to payment positions', function () {
+    // PaymentPosition::sqlTest() has the shape a scope takes.
+    $stats = new OrderStats(
+        fn() => PaymentPosition::sqlTest([PaymentPosition::Paid])
+    );
+    [$sql, $parameters] = $stats->query(
+        stats_period('2026-10-01', '2026-10-01')
+    );
+
+    expect($sql)->toContain(
+        'AND (((`state` != ? AND `payment_status` = ? AND `balance` = ?)))'
+    );
+    expect(array_slice($parameters, -3))->toBe(['canceled', 'paid', 0]);
     expect(substr_count($sql, '?'))->toBe(count($parameters));
 });
 

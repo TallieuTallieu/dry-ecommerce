@@ -140,7 +140,8 @@ sold at, [how a capture was paid](payment.md#how-it-was-paid) on the
 ledger, the order's [`uuid`](orders.md#the-uuid), added empty — run `ecommerce:fill-order-uuids` after migrating —
 the uppercase, [unique discount codes](discounts.md#codes), the order's
 `fulfillment_reduction`, and its [`balance`](payment.md#the-balance), filled
-from the ledger). One of the fourteen creates `ecommerce_payment_entry`, the
+from the ledger; run `ecommerce:fill-order-balances` before migrating where it
+still holds `NULL`). One of the fourteen creates `ecommerce_payment_entry`, the
 [payment ledger](payment.md#the-ledger); another `ecommerce_order_sequence`,
 the counter behind [yearly order numbers](orders.md#yearly-numbers), empty
 unless the shop opts in; the last two `ecommerce_coupon` and
