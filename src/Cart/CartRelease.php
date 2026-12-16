@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tnt\Ecommerce\Cart;
 
+use Psr\Clock\ClockInterface;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Repository\CartRepository;
@@ -16,6 +18,16 @@ use Tnt\Ecommerce\Repository\CartRepository;
  */
 class CartRelease
 {
+    private ClockInterface $clock;
+
+    /**
+     * @param ClockInterface|null $clock What now is for `deleted`.
+     */
+    public function __construct(?ClockInterface $clock = null)
+    {
+        $this->clock = $clock ?? new HeldClock();
+    }
+
     /**
      * @param Order $order
      * @return void
@@ -32,7 +44,7 @@ class CartRelease
             return;
         }
 
-        $cart->deleted = time();
+        $cart->deleted = $this->clock->now()->getTimestamp();
         $cart->save();
     }
 

@@ -7,6 +7,7 @@ use dry\orm\Model;
 use dry\orm\relationship\HasMany;
 use Tnt\Ecommerce\Address\AddressType;
 use Tnt\Ecommerce\AmbiguousAddress;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\AddressInterface;
 use Tnt\Ecommerce\Contracts\CustomerInterface;
 use Tnt\Ecommerce\Contracts\HasAddressesInterface;
@@ -72,8 +73,8 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
         }
 
         $customer = new static();
-        $customer->created = time();
-        $customer->updated = time();
+        $customer->created = Clock::time();
+        $customer->updated = Clock::time();
         $customer->user = $userId;
         $customer->email = $email;
         $customer->first_name = '';

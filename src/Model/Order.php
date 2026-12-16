@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Tnt\Ecommerce\Address\AddressType;
 use Tnt\Ecommerce\Address\FrozenAddress;
 use Tnt\Ecommerce\Cart\LineOptions;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\AddressInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
 use Tnt\Ecommerce\Contracts\CustomerInterface;
@@ -117,8 +118,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
         /** @phpstan-ignore new.static */
         $order = new static();
         $order->state = OrderState::Draft->value;
-        $order->created = time();
-        $order->updated = time();
+        $order->created = Clock::time();
+        $order->updated = Clock::time();
 
         return $order;
     }
@@ -167,7 +168,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
             }
         }
 
-        $this->updated = time();
+        $this->updated = Clock::time();
 
         if ($this->id === null) {
             $this->save();
@@ -255,8 +256,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
     public function add(CartItemInterface $cartItem): OrderItem
     {
         $item = $this->newOrderItem();
-        $item->created = time();
-        $item->updated = time();
+        $item->created = Clock::time();
+        $item->updated = Clock::time();
         $item->order = $this;
         $item->quantity = $cartItem->getQuantity();
         $item->price = $cartItem->getPrice();
@@ -760,7 +761,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
             return false;
         }
 
-        $at ??= time();
+        $at ??= Clock::time();
 
         if (!$this->writeFulfilled($at)) {
             return false;

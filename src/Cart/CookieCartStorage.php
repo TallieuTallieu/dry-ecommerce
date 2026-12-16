@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Cart;
 
 use Oak\Contracts\Cookie\CookieInterface;
+use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Repository\CartRepository;
 
@@ -20,7 +21,8 @@ use Tnt\Ecommerce\Repository\CartRepository;
 class CookieCartStorage extends DatabaseCartStorage
 {
     /**
-     * The cookie holding the visitor's cart token.
+     * The cookie holding the visitor's cart token. Read through `static::`,
+     * so a subclass names its own.
      */
     public const COOKIE_NAME = 'ecommerce_cart';
 
@@ -40,11 +42,17 @@ class CookieCartStorage extends DatabaseCartStorage
      * @param int $lifetimeDays How long the cookie names the cart, in days —
      *                          `ecommerce.cart_lifetime`, and also what the
      *                          draft reaper counts against.
+     * @param ClockInterface|null $clock What now is for the row's timestamps
+     *                                   and the cookie's expiry.
      */
-    public function __construct(CookieInterface $cookie, int $lifetimeDays)
-    {
+    public function __construct(
+        CookieInterface $cookie,
+        int $lifetimeDays,
+        ?ClockInterface $clock = null
+    ) {
         $this->cookie = $cookie;
         $this->lifetimeDays = $lifetimeDays;
+        $this->clock = $clock;
     }
 
     /**
@@ -78,7 +86,7 @@ class CookieCartStorage extends DatabaseCartStorage
      */
     private function token(): ?string
     {
-        $raw = $this->cookie->get(self::COOKIE_NAME);
+        $raw = $this->cookie->get(static::COOKIE_NAME);
 
         if (!is_string($raw) || preg_match(self::TOKEN_PATTERN, $raw) !== 1) {
             return null;
@@ -110,9 +118,9 @@ class CookieCartStorage extends DatabaseCartStorage
     protected function remember(CartModel $cart): void
     {
         $this->cookie->set(
-            self::COOKIE_NAME,
+            static::COOKIE_NAME,
             (string) $cart->token,
-            time() + $this->lifetimeDays * 86400
+            $this->now() + $this->lifetimeDays * 86400
         );
     }
 
@@ -123,6 +131,6 @@ class CookieCartStorage extends DatabaseCartStorage
     {
         // An empty value with an expiry in the past: the browser drops the
         // cookie, and until it does, '' is not a token and reads as no cart.
-        $this->cookie->set(self::COOKIE_NAME, '', time() - 86400);
+        $this->cookie->set(static::COOKIE_NAME, '', $this->now() - 86400);
     }
 }

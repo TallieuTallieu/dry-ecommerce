@@ -84,14 +84,15 @@ command ([the uuid](orders.md#the-uuid)).
 `config/ecommerce.php`. Every key has a default, and every default is the
 reading that leaves a shop's totals where they are.
 
-| Key                 | Default                       | What it decides                                                                                                                                                                                                |
-| ------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `payment`           | `NullPayment::class`          | The gateway. See the warning below.                                                                                                                                                                            |
-| `user_resolver`     | `GuestUserResolver::class`    | Whether a checkout can link to an account.                                                                                                                                                                     |
-| `prices`            | `inclusive`                   | Whether quoted prices already contain their tax.                                                                                                                                                               |
-| `delivery_tax_rate` | `0`                           | The rate charged on fulfillment cost.                                                                                                                                                                          |
-| `cart_lifetime`     | unset                         | Days, `int`. Set and `> 0`: the cart lives in its own cookie for that long ([cookie cart](cart.md#the-cookie-cart)), and the draft reaper measures abandonment against it. Unset: the session cart, as always. |
-| `order_reference`   | `RandomOrderReference::class` | What `order_id` looks like. `YearlyOrderReference::class` for [yearly numbers](orders.md#yearly-numbers), or a shop's own class implementing `OrderReferenceInterface`.                                        |
+| Key                 | Default                             | What it decides                                                                                                                                                                                                |
+| ------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payment`           | `NullPayment::class`                | The gateway. See the warning below.                                                                                                                                                                            |
+| `user_resolver`     | `GuestUserResolver::class`          | Whether a checkout can link to an account.                                                                                                                                                                     |
+| `prices`            | `inclusive`                         | Whether quoted prices already contain their tax.                                                                                                                                                               |
+| `delivery_tax_rate` | `0`                                 | The rate charged on fulfillment cost.                                                                                                                                                                          |
+| `cart_lifetime`     | unset                               | Days, `int`. Set and `> 0`: the cart lives in its own cookie for that long ([cookie cart](cart.md#the-cookie-cart)), and the draft reaper measures abandonment against it. Unset: the session cart, as always. |
+| `order_reference`   | `RandomOrderReference::class`       | What `order_id` looks like. `YearlyOrderReference::class` for [yearly numbers](orders.md#yearly-numbers), or a shop's own class implementing `OrderReferenceInterface`.                                        |
+| `timezone`          | PHP's `date_default_timezone_get()` | An IANA name such as `Europe/Brussels`: the timezone a shop-day is counted in — the year of a [yearly number](orders.md#yearly-numbers) and a coupon's [last day](discounts.md#the-shipped-coupon).            |
 
 ```php
 <?php
@@ -103,6 +104,7 @@ return [
     'delivery_tax_rate' => 0,
     'cart_lifetime' => 30,
     'order_reference' => \Tnt\Ecommerce\Order\YearlyOrderReference::class,
+    'timezone' => 'Europe/Brussels',
 ];
 ```
 
@@ -114,6 +116,34 @@ return [
 Anything unset, or set to a value the package does not recognise, falls back to
 the default rather than erroring — a typo in a config file costs a wrong tax
 figure, not a shop that will not boot.
+
+### The clock
+
+Every timestamp the package writes comes from a [PSR-20](https://www.php-fig.org/psr/psr-20/)
+clock, and one rule decides which: **bind `Psr\Clock\ClockInterface` in the
+container, or call `Clock::set()` in a test — either reaches the services and
+the models.**
+
+The provider binds `ClockInterface` to `Tnt\Ecommerce\Clock\SystemClock`,
+and the services the container builds take it in their constructor. The
+models, which the container does not build, read the static
+`Tnt\Ecommerce\Clock\Clock`, which also carries the configured `timezone`;
+on boot the provider points it at the bound clock, so a shop that binds its
+own (after the package's provider) gets it everywhere. A service built by
+hand without a clock reads `Clock` too, at each call. A test stops time for
+all of them:
+
+```php
+use Tnt\Ecommerce\Clock\Clock;
+use Tnt\Ecommerce\Clock\FrozenClock;
+
+Clock::set(new FrozenClock(new DateTimeImmutable('2026-12-31 23:30:00')));
+// …and Clock::set(null) after, back to the wall clock.
+```
+
+A service handed a clock of its own keeps it: `Clock::set()` does not reach
+a service the container built with the bound clock. A test that boots the
+provider binds its `FrozenClock` in the container instead.
 
 ## Migrations
 

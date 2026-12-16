@@ -3,6 +3,7 @@
 namespace Tnt\Ecommerce\Cart;
 
 use Oak\Session\Session;
+use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Repository\CartRepository;
 
@@ -15,7 +16,8 @@ use Tnt\Ecommerce\Repository\CartRepository;
 class SessionCartStorage extends DatabaseCartStorage
 {
     /**
-     * The session key holding the current cart's id.
+     * The session key holding the current cart's id. Read through `static::`,
+     * so a subclass keeps a second cart beside this one under its own key.
      */
     public const SESSION_KEY = 'cart';
 
@@ -26,10 +28,12 @@ class SessionCartStorage extends DatabaseCartStorage
      * accumulates criteria, so one instance cannot serve two questions.
      *
      * @param Session $session
+     * @param ClockInterface|null $clock What now is for the row's timestamps.
      */
-    public function __construct(Session $session)
+    public function __construct(Session $session, ?ClockInterface $clock = null)
     {
         $this->session = $session;
+        $this->clock = $clock;
     }
 
     /**
@@ -37,7 +41,7 @@ class SessionCartStorage extends DatabaseCartStorage
      */
     protected function findCart(): ?CartModel
     {
-        $id = $this->session->get(self::SESSION_KEY);
+        $id = $this->session->get(static::SESSION_KEY);
 
         if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
             return null;
@@ -55,7 +59,7 @@ class SessionCartStorage extends DatabaseCartStorage
      */
     protected function remember(CartModel $cart): void
     {
-        $this->session->set(self::SESSION_KEY, $cart->id);
+        $this->session->set(static::SESSION_KEY, $cart->id);
         $this->session->save();
     }
 
@@ -64,7 +68,7 @@ class SessionCartStorage extends DatabaseCartStorage
      */
     protected function forget(): void
     {
-        $this->session->set(self::SESSION_KEY, null);
+        $this->session->set(static::SESSION_KEY, null);
         $this->session->save();
     }
 }

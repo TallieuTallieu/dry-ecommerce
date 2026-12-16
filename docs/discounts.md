@@ -55,17 +55,17 @@ coupon. `Coupon` is therefore not for subclassing: a shop that needs other
 rules implements `CouponInterface` on its own model (see
 [The coupon contract](#the-coupon-contract)).
 
-| Column     | Holds                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| `type`     | `percentage` or `fixed` — `Tnt\Ecommerce\Discount\CouponType`.                              |
-| `value`    | Cents for a fixed coupon; **hundredths of a percent** for a percentage one (`750` is 7.5%). |
-| `balance`  | Cents left on a fixed coupon. Starts at `value`; only redemption writes it.                 |
-| `starts`   | Unix time it starts applying, or `NULL`.                                                    |
-| `ends`     | Unix time it stops — 23:59:59 of the chosen day — or `NULL`: it never expires.              |
-| `minimum`  | Cents the lines that take a discount must come to, or `NULL`.                               |
-| `max_uses` | How often it may be used, or `NULL` (also `0`): unlimited.                                  |
-| `uses`     | How often it has been. Only redemption writes it.                                           |
-| `note`     | Free text for the shop.                                                                     |
+| Column     | Holds                                                                                                                                   |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`     | `percentage` or `fixed` — `Tnt\Ecommerce\Discount\CouponType`.                                                                          |
+| `value`    | Cents for a fixed coupon; **hundredths of a percent** for a percentage one (`750` is 7.5%).                                             |
+| `balance`  | Cents left on a fixed coupon. Starts at `value`; only redemption writes it.                                                             |
+| `starts`   | Unix time it starts applying, or `NULL`.                                                                                                |
+| `ends`     | Unix time it stops — 23:59:59 of the chosen day, in the shop's [timezone](installation.md#configuration) — or `NULL`: it never expires. |
+| `minimum`  | Cents the lines that take a discount must come to, or `NULL`.                                                                           |
+| `max_uses` | How often it may be used, or `NULL` (also `0`): unlimited.                                                                              |
+| `uses`     | How often it has been. Only redemption writes it.                                                                                       |
+| `note`     | Free text for the shop.                                                                                                                 |
 
 ```php
 use Tnt\Ecommerce\Model\Coupon;

@@ -344,6 +344,20 @@ class InMemoryCartStorage implements CartStorageInterface
     }
 
     /**
+     * @param int $orderId
+     * @param int|null $expected
+     * @return int|null
+     */
+    public function claimOrderId(int $orderId, ?int $expected): ?int
+    {
+        if ($this->orderId === $expected) {
+            $this->orderId = $orderId;
+        }
+
+        return $this->orderId;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function getFulfillmentAttributes(): array

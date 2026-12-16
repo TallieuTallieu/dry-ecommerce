@@ -6,6 +6,8 @@ namespace Tnt\Ecommerce\Payment;
 
 use dry\db\Connection;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
+use Psr\Clock\ClockInterface;
+use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCanceled;
@@ -32,12 +34,18 @@ class PaymentLedger
      */
     private DispatcherInterface $dispatcher;
 
+    private ClockInterface $clock;
+
     /**
      * @param DispatcherInterface $dispatcher
+     * @param ClockInterface|null $clock What now is for an entry's `created`.
      */
-    public function __construct(DispatcherInterface $dispatcher)
-    {
+    public function __construct(
+        DispatcherInterface $dispatcher,
+        ?ClockInterface $clock = null
+    ) {
         $this->dispatcher = $dispatcher;
+        $this->clock = $clock ?? new HeldClock();
     }
 
     /**
@@ -513,7 +521,7 @@ class PaymentLedger
         EntryKind $kind
     ): PaymentEntry {
         $entry = new PaymentEntry();
-        $entry->created = time();
+        $entry->created = $this->clock->now()->getTimestamp();
         $entry->order = $order;
         $entry->provider = $provider;
         $entry->payment_id = $paymentId;

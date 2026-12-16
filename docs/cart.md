@@ -146,6 +146,17 @@ is found again:
 | `SessionCartStorage` (default) | its id, kept in the session             | the session                                        |
 | `CookieCartStorage`            | its `token`, kept in a dedicated cookie | `ecommerce.cart_lifetime` days past the last visit |
 
+Both read their key through `static::` — `SessionCartStorage::SESSION_KEY`
+(`cart`) and `CookieCartStorage::COOKIE_NAME` (`ecommerce_cart`) — so a second
+cart beside the visitor's, a till's basket, is a subclass that names its own:
+
+```php
+final class TillCartStorage extends SessionCartStorage
+{
+    public const SESSION_KEY = 'till_cart';
+}
+```
+
 ### The cookie cart
 
 Set a lifetime and the cookie cart is bound instead:
@@ -210,6 +221,24 @@ soft-deleted cart keeps its order link forever.
 The key is `ON DELETE SET NULL`: reaping a draft order must not take a living
 basket with it.
 
+Two requests placing one cart at once — a double tap on pay — would each link
+their own order. `claimOrderId()` links one only if the cart still points
+where the caller read it, and answers where it points now, so the loser can
+show the winner's order:
+
+```php
+$expected = $storage->getOrderId();
+// ... make the draft ...
+
+if ($storage->claimOrderId((int) $draft->id, $expected) !== (int) $draft->id) {
+    // another request linked its order first
+}
+```
+
+The row storages compare and set in one `UPDATE`. A cart with no row, or one
+already released, claims nothing and answers null. `place()` itself still
+writes the link with `setOrderId()`.
+
 ## The cart's afterlife
 
 `checkout()`/`place()` deliberately leave the cart standing. With an
@@ -251,6 +280,7 @@ the contents live. Besides the line operations above it carries:
 ```php
 public function getOrderId(): ?int;                       // the cart→order link
 public function setOrderId(?int $id): void;
+public function claimOrderId(int $orderId, ?int $expected): ?int; // compare and set
 public function getFulfillmentAttributes(): array;        // the whole bag
 public function setFulfillmentAttributes(array $attributes): void;
 public function childrenOf(CartItemInterface $parent): array; // the lines under one line
@@ -266,3 +296,18 @@ upgrade; see [What changed from 1.x](from-1x.md).
 `InMemoryCartStorage` implements the whole contract in an array, which is
 what lets everything above run in a unit test with no session, cookie or
 database anywhere near it.
+
+### Upgrading: `claimOrderId()`
+
+`CartStorageInterface::claimOrderId()` is new. A storage that extends
+`SessionCartStorage`, `CookieCartStorage` or `DatabaseCartStorage` inherits
+it; a storage written from scratch must add it, or it no longer satisfies the
+interface:
+
+```php
+public function claimOrderId(int $orderId, ?int $expected): ?int
+{
+    // Set the cart's order to $orderId only if it is $expected (null: none),
+    // atomically; return the order the cart points at now.
+}
+```
