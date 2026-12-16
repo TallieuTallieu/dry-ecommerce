@@ -171,6 +171,32 @@ The same lifetime is what the [draft reaper](orders.md#the-reaper) measures
 abandonment against — one knob, two consumers, and the same reading twice:
 days since anybody last touched the thing.
 
+## A cart in memory
+
+`Cart::inMemory()` (`Tnt\Ecommerce\Cart\Cart`) gives a cart of its own for a
+preview or a quote: the container's cart, so a shop's own cart class, with an
+`InMemoryCartStorage` for its lines. Nothing it holds reaches the session or
+the database, and each call is a new, empty cart.
+
+```php
+$preview = Cart::inMemory();
+$preview->add($product, 3);
+$preview->getTotal(); // cents, as the visitor's cart would add it up
+```
+
+> [!warning] It shares the app's shop
+> Its fulfillment methods are the shop's, and the shop keeps the attributes
+> they collect on the **visitor's** cart (see
+> [below](#fulfillment-attributes-live-on-the-cart)). An attribute a method
+> sets through an in-memory cart lands on the visitor's basket, and one it
+> reads comes from there, session and all.
+
+> [!warning] Bind the cart as a class
+> `inMemory()` hands the container an `InMemoryCartStorage` for the cart's
+> storage. A `CartInterface` bound to a factory closure ignores that, so the
+> cart comes back on the visitor's storage. Bind it as a class name, as the
+> package does.
+
 ## The cart→order link
 
 `ecommerce_cart.order` is a nullable foreign key to the order the cart is (or

@@ -7,9 +7,13 @@ declare(strict_types=1);
  * the two groups shops ask about: the payment came to nothing, or the money
  * arrived. Its Canceled is the payment's ("Payment canceled"), never the
  * shop's ("Canceled by shop", a payment position).
+ *
+ * sc-12742: both enums word themselves through a project's translator when
+ * it has their key, and fall back to English when it has not.
  */
 
 use dry\admin\component\EnumView;
+use Tests\Support\FakeTranslator;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
@@ -101,3 +105,63 @@ it(
         expect(PaymentStatus::Pending->moneyArrived())->toBeFalse();
     }
 );
+
+it('keys every status and position under ecommerce_', function (): void {
+    expect(PaymentStatus::Paid->translationKey())->toBe(
+        'ecommerce_payment_status_paid'
+    );
+    expect(PaymentStatus::PartiallyRefunded->translationKey())->toBe(
+        'ecommerce_payment_status_partially_refunded'
+    );
+    expect(PaymentPosition::BalanceDue->translationKey())->toBe(
+        'ecommerce_payment_position_balance_due'
+    );
+    expect(PaymentPosition::Canceled->translationKey())->toBe(
+        'ecommerce_payment_position_canceled'
+    );
+});
+
+it('words a label through a translator that has its key', function (): void {
+    $translator = new FakeTranslator([
+        'ecommerce_payment_status_paid' => 'Betaald',
+        'ecommerce_payment_position_balance_due' => 'Saldo te ontvangen',
+    ]);
+
+    expect(PaymentStatus::Paid->label($translator))->toBe('Betaald');
+    expect(PaymentPosition::BalanceDue->label($translator))->toBe(
+        'Saldo te ontvangen'
+    );
+});
+
+it('falls back to English for a key the translator lacks', function (): void {
+    $translator = new FakeTranslator([
+        'ecommerce_payment_status_paid' => 'Betaald',
+    ]);
+
+    expect(PaymentStatus::Canceled->label($translator))->toBe(
+        'Payment canceled'
+    );
+    expect(PaymentPosition::Canceled->label($translator))->toBe(
+        'Canceled by shop'
+    );
+    expect(PaymentStatus::Paid->label())->toBe('Paid');
+});
+
+it('translates the options it offers', function (): void {
+    $translator = new FakeTranslator([
+        'ecommerce_payment_status_canceled' => 'Betaling geannuleerd',
+        'ecommerce_payment_position_canceled' => 'Geannuleerd door winkel',
+    ]);
+
+    expect(PaymentStatus::options($translator)[3])->toBe([
+        'canceled',
+        'Betaling geannuleerd',
+        EnumView::STYLE_LABEL_DISABLED,
+    ]);
+    expect(PaymentStatus::options($translator)[1][1])->toBe('Paid');
+    expect(PaymentPosition::options($translator)[7])->toBe([
+        'canceled',
+        'Geannuleerd door winkel',
+        EnumView::STYLE_LABEL_ERROR,
+    ]);
+});

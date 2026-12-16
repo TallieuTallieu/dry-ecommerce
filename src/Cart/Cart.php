@@ -28,6 +28,7 @@ use Tnt\Ecommerce\Discount\CouponRefusal;
 use Tnt\Ecommerce\Discount\Reach;
 use Tnt\Ecommerce\Discount\RefusedCode;
 use Tnt\Ecommerce\Events\Order\Created;
+use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Model\Customer;
 use Tnt\Ecommerce\Model\DiscountCode;
 use Tnt\Ecommerce\Model\Order;
@@ -119,6 +120,27 @@ class Cart implements CartInterface, TotalingInterface
         $this->redirector = $redirector;
         $this->tax = $tax ?? new TaxPolicy();
         $this->references = $references ?? new RandomOrderReference();
+    }
+
+    /**
+     * A cart of its own, kept in memory: the container's cart with an
+     * {@see InMemoryCartStorage} for its lines, for a preview or a quote.
+     * Never in the session or the database. It shares the app's shop, so
+     * fulfillment attributes set on it land on the visitor's cart. See
+     * docs/cart.md#a-cart-in-memory.
+     *
+     * @return self
+     */
+    public static function inMemory(): self
+    {
+        $cart = Container::instance()->getWith(CartInterface::class, [
+            CartStorageInterface::class => new InMemoryCartStorage(),
+        ]);
+
+        // A shop binds CartInterface to this class or a subclass of it.
+        assert($cart instanceof self);
+
+        return $cart;
     }
 
     /**

@@ -262,9 +262,25 @@ it('writes out amounts a float could not hold', function (): void {
 });
 
 it('gives back no thousands separator and no symbol', function (): void {
-    // Deliberately not a currency format: displaying money is the project's
-    // job, and this is only the way out of cents that does not use a float.
+    // Not a currency format: format() is the display, and this is only the
+    // way out of cents that does not use a float.
     expect(Money::toDecimal(123456789))->toBe('1234567.89');
+});
+
+it('formats cents as euros, Belgian style', function (): void {
+    expect(Money::format(21199))->toBe('€ 211,99');
+    expect(Money::format(5))->toBe('€ 0,05');
+    expect(Money::format(0))->toBe('€ 0,00');
+    expect(Money::format(100000))->toBe('€ 1.000,00');
+    expect(Money::format(123456789))->toBe('€ 1.234.567,89');
+});
+
+it('formats a negative amount with a minus sign in front', function (): void {
+    // U+2212, the minus sign, not a hyphen.
+    expect(Money::format(-2000))->toBe('−€ 20,00');
+    expect(Money::format(-5))->toBe('−€ 0,05');
+    expect(Money::format(-123456))->toBe('−€ 1.234,56');
+    expect(Money::format(PHP_INT_MIN))->toBe('−€ 92.233.720.368.547.758,08');
 });
 
 it('reads an amount of units back into cents', function (): void {

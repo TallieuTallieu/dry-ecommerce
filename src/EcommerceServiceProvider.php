@@ -203,6 +203,12 @@ class EcommerceServiceProvider extends ServiceProvider
 
         $app->singleton(CartInterface::class, Cart::class);
 
+        // Cart::inMemory() builds a cart off the container itself. Oak's
+        // console provider binds it the same way; not every shop has that.
+        if (!$app->has(ContainerInterface::class)) {
+            $app->instance(ContainerInterface::class, $app);
+        }
+
         if ($app->isRunningInConsole()) {
             $app->set(ReapDraftsCommand::class, ReapDraftsCommand::class);
             $app->set(

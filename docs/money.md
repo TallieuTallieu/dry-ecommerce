@@ -80,10 +80,23 @@ Two decimal places always, a full stop between them, a `-` in front of a
 negative amount, and no thousands separator. It returns a `string`, so the
 whole range of an `int` survives it.
 
-**It is not a currency format, and it is not meant to become one.** There is no
-symbol, no comma for the decimal point and no locale, because those differ per
-shop and per template, and supporting them would pull `ext-intl` into a package
-that does not otherwise need it. Displaying an amount is the project's job.
+**One euro display, Belgian style.** `toDecimal()` itself is not a currency
+format: no symbol, no comma for the decimal point, no locale. For a person,
+`Money::format()` writes euros the way a Belgian shop does, and it is the
+package's one display of an amount:
+
+```php
+Money::format(123456); // '€ 1.234,56'
+Money::format(5); // '€ 0,05'
+Money::format(-2000); // '−€ 20,00', a minus sign (U+2212), not a hyphen
+```
+
+A full stop between thousands, a comma before the cents, `€ ` in front and
+the minus in front of that. There is no locale switch: it would pull
+`ext-intl` into a package that does not otherwise need it. A shop that shows
+amounts another way writes its own from `toDecimal()`.
+`LedgerManager::euros()`, where this format started, is a deprecated alias of
+it.
 
 What `toDecimal()` is for is getting out of cents without a `float` doing it.
 `$cents / 100` is the thing it replaces — that one expression puts back, on the
