@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.25.0 - 2026-12-16
+
+### Features
+
+- **ecommerce:** Save only an order's own columns, and read an empty state as a draft
+
 ## 3.24.0 - 2026-12-16
 
 ### Features
