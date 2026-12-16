@@ -259,7 +259,9 @@ class EcommerceServiceProvider extends ServiceProvider
         // a test without exiting.
         $app->singleton(RedirectorInterface::class, HttpRedirector::class);
 
-        // The one writer of the payment ledger and of payment_status.
+        // The one writer of the payment ledger and of payment_status. Built
+        // with the gateway bound above, which abandon() asks to withdraw an
+        // attempt.
         $app->singleton(PaymentLedger::class, PaymentLedger::class);
 
         // A singleton: run() counts its nesting, and a second instance

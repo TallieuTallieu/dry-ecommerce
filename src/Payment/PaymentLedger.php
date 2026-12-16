@@ -7,7 +7,11 @@ namespace Tnt\Ecommerce\Payment;
 use dry\db\Connection;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Psr\Clock\ClockInterface;
+use Tnt\Ecommerce\AlreadyCanceled;
+use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Clock\HeldClock;
+use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
+use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCanceled;
@@ -30,22 +34,35 @@ use Tnt\Ecommerce\Order\OrderState;
 class PaymentLedger
 {
     /**
+     * The provider money taken outside the gateway is filed under
+     * ({@see receive()}).
+     */
+    public const PROVIDER_MANUAL = 'manual';
+
+    /**
      * @var DispatcherInterface
      */
     private DispatcherInterface $dispatcher;
 
     private ClockInterface $clock;
 
+    private ?PaymentInterface $payment;
+
     /**
      * @param DispatcherInterface $dispatcher
      * @param ClockInterface|null $clock What now is for an entry's `created`.
+     * @param PaymentInterface|null $payment The shop's gateway, asked to
+     *                                       withdraw an attempt
+     *                                       {@see abandon()} ends.
      */
     public function __construct(
         DispatcherInterface $dispatcher,
-        ?ClockInterface $clock = null
+        ?ClockInterface $clock = null,
+        ?PaymentInterface $payment = null
     ) {
         $this->dispatcher = $dispatcher;
         $this->clock = $clock ?? new HeldClock();
+        $this->payment = $payment;
     }
 
     /**
@@ -260,36 +277,152 @@ class PaymentLedger
         string $provider,
         string $reference
     ): void {
+        $this->writeOwn(
+            $order,
+            $provider,
+            new Movement(EntryKind::Credited, $reference, $amount)
+        );
+    }
+
+    /**
+     * Pay a placed, unpaid order again, as re-placement would without
+     * re-freezing it: its live attempt abandoned first ({@see abandon()}),
+     * then a fresh attempt through $gateway, recorded as {@see start()}
+     * records a placement's. The order keeps its lines, total and reference.
+     * Redirects nowhere: the caller sends the visitor on, or mails a
+     * redirect's address. See docs/payment.md#paying-again.
+     *
+     * @param Order $order
+     * @param PaymentInterface $gateway
+     * @return PaymentOutcome What pay() answered.
+     *
+     * @throws NotPlaced For a draft.
+     * @throws AlreadyCanceled If the shop canceled it.
+     * @throws AlreadyPaid If money arrived for it, before or while its live
+     *                     attempt was abandoned.
+     */
+    public function restart(
+        Order $order,
+        PaymentInterface $gateway
+    ): PaymentOutcome {
         $order->forgetPaymentEntries();
 
-        $movement = new Movement(EntryKind::Credited, $reference, $amount);
+        if ($order->getState() === OrderState::Draft) {
+            throw NotPlaced::toRestart($order);
+        }
 
-        foreach ($order->getPaymentEntries() as $entry) {
-            if (
-                $entry->provider === $provider &&
-                $entry->kind === EntryKind::Credited->value &&
-                $entry->reference === $reference
-            ) {
-                $this->recompute($order);
+        if ($order->getState() === OrderState::Canceled) {
+            throw AlreadyCanceled::toRestart($order);
+        }
 
+        if (!$order->isRePlaceable()) {
+            throw AlreadyPaid::toRestart($order);
+        }
+
+        $this->abandon($order);
+
+        // The attempt may have been paid before it was withdrawn.
+        if (!$order->isRePlaceable()) {
+            throw AlreadyPaid::toRestart($order);
+        }
+
+        // No current attempt until pay() starts one, as Cart::place() does:
+        // a refusal then still moves the status, and dispatches.
+        $order->payment_id = null;
+        $order->saveColumns('payment_id');
+        $this->recompute($order);
+
+        $outcome = $gateway->pay($order);
+        $this->start($order, $gateway->provider(), $outcome);
+
+        return $outcome;
+    }
+
+    /**
+     * End the order's live attempt ({@see Order::hasLiveAttempt()}), so a
+     * restart or a payment outside the gateway does not leave it open. A
+     * gateway that can withdraw it ({@see CancelsPaymentInterface}) is asked
+     * to, and what it reports is applied: paid meanwhile lands as paid,
+     * ended as ended. Without a report the attempt is recorded abandoned and
+     * reads canceled; money that still arrives on it lands all the same.
+     * Nothing to do without a live attempt.
+     *
+     * @param Order $order
+     * @return void
+     *
+     * @throws \Throwable Whatever the gateway's cancel() throws; nothing is
+     *                    written then.
+     */
+    public function abandon(Order $order): void
+    {
+        $order->forgetPaymentEntries();
+
+        if (!$order->hasLiveAttempt()) {
+            return;
+        }
+
+        $paymentId = (string) $order->payment_id;
+        $provider = $this->providerOf($order, $paymentId);
+
+        $report =
+            $this->payment instanceof CancelsPaymentInterface &&
+            $this->payment->provider() === $provider
+                ? $this->payment->cancel($paymentId)
+                : null;
+
+        if ($report !== null) {
+            $this->apply($order, $provider, $report);
+
+            if (!$order->hasLiveAttempt()) {
                 return;
             }
         }
 
-        // No payment attempt gave this money back, so the credit is filed
-        // under its own reference — never the order's current attempt, whose
-        // status reports derive() reads.
-        $entry = $this->entry(
-            $order,
-            $provider,
-            $reference,
-            EntryKind::Credited
+        $this->write(
+            $this->entry(
+                $order,
+                $provider,
+                $paymentId,
+                EntryKind::AttemptAbandoned
+            )
         );
-        $entry->amount = $movement->amount;
-        $entry->reference = $movement->reference;
-        $this->write($entry);
 
         $this->recompute($order);
+    }
+
+    /**
+     * Record money taken outside the gateway — cash at the counter, a bank
+     * transfer — as a capture under {@see PROVIDER_MANUAL}, then recompute:
+     * it pays the order and dispatches as any capture does. Filed under its
+     * reference, never the order's current attempt, like {@see credit()};
+     * receiving the same reference twice writes nothing the second time.
+     *
+     * @param Order $order
+     * @param int $amount Cents, zero or more.
+     * @param string $method How it was paid (`cash`, `transfer`), kept as
+     *                       given.
+     * @param string|null $reference Your own id for it; one is made when
+     *                               none is given.
+     * @return void
+     *
+     * @throws \InvalidArgumentException For a negative amount.
+     * @throws \Random\RandomException If a reference must be made and the
+     *                                  system has no secure randomness.
+     */
+    public function receive(
+        Order $order,
+        int $amount,
+        string $method,
+        ?string $reference = null
+    ): void {
+        $reference ??= self::PROVIDER_MANUAL . '_' . bin2hex(random_bytes(8));
+
+        $this->writeOwn(
+            $order,
+            self::PROVIDER_MANUAL,
+            new Movement(EntryKind::Captured, $reference, $amount),
+            self::nonEmpty($method)
+        );
     }
 
     /**
@@ -381,7 +514,8 @@ class PaymentLedger
     /**
      * The status the entries say (D7a in docs/payment.md): paid in full
      * wins; otherwise money decides only when the current attempt captured
-     * or there is none; otherwise the current attempt's last report does.
+     * or there is none; otherwise the current attempt's last report does —
+     * canceled once it was abandoned.
      *
      * @param Order $order
      * @return PaymentStatus
@@ -394,6 +528,7 @@ class PaymentLedger
 
         $current = (string) $order->payment_id;
         $currentCaptured = false;
+        $abandoned = false;
         $status = PaymentStatus::Pending;
 
         foreach ($order->getPaymentEntries() as $entry) {
@@ -405,7 +540,17 @@ class PaymentLedger
                 $currentCaptured = true;
             }
 
-            if ($entry->kind === EntryKind::StatusReported->value) {
+            // Abandoned is final: no report after it revives the attempt;
+            // only money arriving on it does, below.
+            if ($entry->kind === EntryKind::AttemptAbandoned->value) {
+                $abandoned = true;
+                $status = PaymentStatus::Canceled;
+            }
+
+            if (
+                !$abandoned &&
+                $entry->kind === EntryKind::StatusReported->value
+            ) {
                 $status = $entry->getStatus() ?? PaymentStatus::Pending;
             }
         }
@@ -503,6 +648,71 @@ class PaymentLedger
         if ($event !== null) {
             $this->dispatcher->dispatch($event, new $event($order));
         }
+    }
+
+    /**
+     * Write a movement no payment attempt made — a credit, money received
+     * outside the gateway — unless its reference is written already, then
+     * recompute. Filed under its own reference as payment id, never the
+     * order's current attempt, whose status reports derive() reads.
+     *
+     * @param Order $order
+     * @param string $provider
+     * @param Movement $movement
+     * @param string|null $method Kept on a capture.
+     * @return void
+     */
+    private function writeOwn(
+        Order $order,
+        string $provider,
+        Movement $movement,
+        ?string $method = null
+    ): void {
+        $order->forgetPaymentEntries();
+
+        foreach ($order->getPaymentEntries() as $entry) {
+            if (
+                $entry->provider === $provider &&
+                $entry->kind === $movement->kind->value &&
+                $entry->reference === $movement->reference
+            ) {
+                $this->recompute($order);
+
+                return;
+            }
+        }
+
+        $entry = $this->entry(
+            $order,
+            $provider,
+            $movement->reference,
+            $movement->kind
+        );
+        $entry->amount = $movement->amount;
+        $entry->reference = $movement->reference;
+        $entry->method = $method;
+        $this->write($entry);
+
+        $this->recompute($order);
+    }
+
+    /**
+     * The provider an attempt was started under, else the gateway's: an
+     * order paid before the ledger has no entry to say.
+     *
+     * @param Order $order
+     * @param string $paymentId
+     * @return string
+     */
+    private function providerOf(Order $order, string $paymentId): string
+    {
+        foreach ($order->getPaymentEntries() as $entry) {
+            if ($entry->payment_id === $paymentId) {
+                return $entry->provider;
+            }
+        }
+
+        return $this->payment?->provider() ?? '';
     }
 
     /**

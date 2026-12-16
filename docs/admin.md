@@ -48,6 +48,7 @@ payment reads top-down as what happened to it. The footer says
 | `chargeback`          | Charged back −€ 211,99                                        |
 | `chargeback_reversed` | Chargeback reversed € 211,99                                  |
 | `unknown_payment`     | Unknown payment id, with a link to the provider's dashboard   |
+| `attempt_abandoned`   | Attempt abandoned                                             |
 
 An amount is in euros, negative where the money went back to the customer. A
 kind added later reads as its own name, with its amount if it moves money.

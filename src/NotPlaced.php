@@ -9,7 +9,8 @@ use Tnt\Ecommerce\Model\Order;
 
 /**
  * Canceling an order that was never placed is refused: a draft is a
- * half-filled form, owes nothing and has nothing to cancel. See
+ * half-filled form, owes nothing and has nothing to cancel, nor to pay
+ * again ({@see toRestart()}). See
  * docs/orders.md#canceling-an-order.
  */
 final class NotPlaced extends LogicException
@@ -28,6 +29,23 @@ final class NotPlaced extends LogicException
         return new self(
             sprintf(
                 'Order #%s cannot be canceled: it is a draft, never placed.',
+                $order->id ?? '?'
+            )
+        );
+    }
+
+    /**
+     * @param Order $order The order {@see
+     *                     \Tnt\Ecommerce\Payment\PaymentLedger::restart()}
+     *                     refused.
+     * @return self
+     */
+    public static function toRestart(Order $order): self
+    {
+        return new self(
+            sprintf(
+                'Order #%s cannot be paid again: it is a draft, never ' .
+                    'placed. Place it to pay it.',
                 $order->id ?? '?'
             )
         );

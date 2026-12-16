@@ -53,6 +53,7 @@ services:
       - ./docker/xdebug/error_reporting.ini:/usr/local/etc/php/conf.d/error_reporting.ini:ro
       - ./docker/xdebug/log:/tmp/xdebug
       - ~/.ssh:/root/.ssh:ro
+      - ~/.composer/auth.json:/root/.composer/auth.json
     ports:
       - '80'
     command:
