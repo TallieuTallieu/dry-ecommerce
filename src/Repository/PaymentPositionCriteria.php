@@ -19,13 +19,13 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
  * beside it. The brackets wrap the column and the value rather than the whole
  * condition, so MySQL still sees a plain comparison on the balance index.
  * Mirrors {@see PaymentPosition::of()}: a canceled order is Canceled and in
- * no other position, a paid order whose balance is NULL counts as Paid, and a
- * status the enum does not know (NULL, a legacy '') counts as Open, as
- * `Order::getPaymentStatus()` reads it.
+ * no other position, and a status the enum does not know (NULL, a legacy '')
+ * counts as Open, as `Order::getPaymentStatus()` reads it.
  *
- * {@see sql()} and {@see caseSql()} give the same terms to
- * {@see \Tnt\Ecommerce\Admin\PaymentPositionFilter}, so a list filter and
- * the repository never disagree.
+ * {@see terms()} gives the same terms to {@see PaymentPosition::sqlTest()},
+ * and {@see sql()} and {@see caseSql()} to
+ * {@see \Tnt\Ecommerce\Admin\PaymentPositionFilter}, so a stats scope, a
+ * list filter and the repository never disagree.
  *
  * @internal Built by {@see OrderRepository::withPaymentPosition()}.
  */
@@ -39,7 +39,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
      */
     public function __construct(array $positions)
     {
-        $this->positions = array_values(array_unique($positions, SORT_REGULAR));
+        $this->positions = $positions;
     }
 
     /**
@@ -47,20 +47,37 @@ final class PaymentPositionCriteria implements CriteriaInterface
      */
     public function apply(QueryBuilder $queryBuilder): void
     {
-        $table = $queryBuilder->getTable();
+        $terms = self::terms(
+            $this->positions,
+            '`' . $queryBuilder->getTable() . '`.'
+        );
 
         $queryBuilder->whereGroup(function (QueryBuilder $queryBuilder) use (
-            $table
+            $terms
         ): void {
-            foreach ($this->positions as $position) {
-                [$field, $operator, $value] = self::bracketed(
-                    $position,
-                    $table
-                );
-
+            foreach ($terms as [$field, $operator, $value]) {
                 $queryBuilder->where($field, $operator, $value, 'OR');
             }
         }, 'AND');
+    }
+
+    /**
+     * Each position once, as a bracketed `field operator value` term, to be
+     * OR'd together.
+     *
+     * @param list<PaymentPosition> $positions
+     * @param string $table The table's qualifier, `` `ecommerce_order`. `` or ''
+     * @return list<array{0: Raw, 1: string, 2: Raw}>
+     */
+    public static function terms(array $positions, string $table): array
+    {
+        $terms = [];
+
+        foreach (array_unique($positions, SORT_REGULAR) as $position) {
+            $terms[] = self::bracketed($position, $table);
+        }
+
+        return $terms;
     }
 
     /**
@@ -77,9 +94,10 @@ final class PaymentPositionCriteria implements CriteriaInterface
         $terms = [];
         $bindings = [];
 
-        foreach (array_unique($positions, SORT_REGULAR) as $position) {
-            [$field, $operator, $value] = self::bracketed($position, $table);
-
+        foreach (
+            self::terms($positions, '`' . $table . '`.')
+            as [$field, $operator, $value]
+        ) {
             $terms[] =
                 $field->getValue() . ' ' . $operator . ' ' . $value->getValue();
             array_push(
@@ -103,7 +121,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
      */
     public static function caseSql(string $table): Raw
     {
-        [$status, $balance, $state] = self::columns($table);
+        [$status, $balance, $state] = self::columns('`' . $table . '`.');
         $sql = 'CASE';
         $bindings = [];
 
@@ -149,7 +167,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
      * for every position but Canceled after the live-order test.
      *
      * @param PaymentPosition $position
-     * @param string $table The unquoted table name
+     * @param string $table The table's qualifier, `` `ecommerce_order`. `` or ''
      * @return array{0: Raw, 1: string, 2: Raw}
      */
     private static function bracketed(
@@ -182,13 +200,11 @@ final class PaymentPositionCriteria implements CriteriaInterface
     /**
      * The status, balance and state columns, qualified with the table.
      *
-     * @param string $table The unquoted table name
+     * @param string $table The table's qualifier, `` `ecommerce_order`. `` or ''
      * @return array{0: string, 1: string, 2: string}
      */
     private static function columns(string $table): array
     {
-        $table = '`' . $table . '`.';
-
         return [
             $table . '`payment_status`',
             $table . '`balance`',
@@ -234,9 +250,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
                 ),
             ],
             PaymentPosition::Paid => [
-                new Raw($status . ' = ? AND COALESCE(' . $balance . ', 0)', [
-                    $paid,
-                ]),
+                new Raw($status . ' = ? AND ' . $balance, [$paid]),
                 '=',
                 self::value(0),
             ],

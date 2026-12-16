@@ -35,14 +35,19 @@ accept anyway. "Fixed" — placed and paid — is a query
 
 Two readings worth knowing:
 
-- **Legacy rows read as placed.** An order from before the column existed
-  holds `''`, and every such order was a real one — so `getState()` reads
-  `''` (and any word it does not know) as `Placed`, mirroring how
-  `getPaymentStatus()` reads legacy rows as the status that claims nothing.
+- **Empty is draft, an unknown word is placed.** The column defaults to
+  `draft`, and `getState()` reads an empty state (`''` or `NULL`) as `Draft`.
+  A word the package does not know — a project's own, such as `shipped` —
+  reads as `Placed`. SQL reads them the same: placed is "neither `''` nor
+  `draft`", so such an order is listed, counted, never reaped and never
+  re-placed as a draft. A project upgrading from rows that hold `''` for real
+  orders sets them to `placed` first; see [From 1.x](from-1x.md).
 - **Lists must scope.** `OrderRepository::placed()` keeps drafts out; every
   admin list and customer order history should go through it. It keeps
   canceled orders in: they were placed, and a customer's history still shows
   them. `drafts()` is the reaper's scope, and nothing a list should show.
+  It matches `draft` alone: a row with an empty state is never reaped, so a
+  real order a project has not fixed yet is never deleted.
 
 ### The reaper
 
@@ -81,10 +86,10 @@ $ledger->credit($order, $order->getNet(), 'coupon', $code); // a code for it
 the balance, and dispatches `Canceled`:
 
 - **Only a placed order.** A draft throws `Tnt\Ecommerce\NotPlaced`: it owes
-  nothing and has nothing to cancel. A legacy order (state `''`) reads as
-  placed and cancels.
+  nothing and has nothing to cancel; so does an empty state, which reads as
+  a draft. A state word of the project's own reads as placed and cancels.
 - **One write.** The state and the balance land in one
-  `UPDATE … SET state, balance … WHERE state NOT IN ('canceled', 'draft')`,
+  `UPDATE … SET state, balance … WHERE state NOT IN ('', 'draft', 'canceled')`,
   never through `save()`: a canceled order never still owes its total, and a
   webhook's newer status is never put back. Do not `save()` a copy of the
   order loaded before the cancel either: it would put `placed` back.
@@ -110,6 +115,51 @@ order. It keeps its
 reference, its lines and its frozen total: it is still a statement of what
 was ordered.
 
+## Locking an order
+
+Two requests that change the same order at the same moment — two staff
+edits, an edit and a cancel — overwrite each other unless they take turns.
+`OrderLock` makes them take turns: it locks the order's row, runs your
+change, and commits.
+
+```php
+$lock = $app->get(\Tnt\Ecommerce\Order\OrderLock::class);
+
+$lock->run($order, function (Order $order) use ($ledger): void {
+    $ledger->cancel($order); // the order as read under the lock
+});
+```
+
+`OrderLock::run(Order|int $order, callable $fn): mixed`:
+
+- **Its own transaction.** It sets the isolation level to read committed,
+  starts a transaction, locks the row with
+  `OrderRepository::lock()`, calls `$fn` with the order and commits. Read
+  committed so every read inside `$fn` sees what the request it waited for
+  committed, not a snapshot from before the wait.
+- **A fresh copy.** `$fn` gets the order read under the lock, not the one you
+  passed in; change that one. An id works too. No such row throws
+  `Tnt\Ecommerce\UnknownOrder`.
+- **All or nothing.** Anything `$fn` throws rolls the transaction back and is
+  rethrown. What `$fn` returns, `run()` returns. Events dispatched inside
+  `$fn` reach their listeners before the commit, as they do in your own
+  transaction.
+- **Nests.** A `run()` inside another `run()` locks and calls, inside the
+  outer transaction; only the outermost commits or rolls back. Take it from
+  the container: it is a singleton, and a second instance would not know it
+  is nested.
+- **Never inside your own transaction.** MySQL refuses to change the
+  isolation level inside one, so `run()` throws before it starts a
+  transaction (else dry's `START TRANSACTION` would commit yours). There, lock the row yourself with
+  `OrderRepository::create()->lock($id)`: it sends `SELECT … FOR UPDATE` and
+  starts nothing, so the lock lasts until your transaction ends — outside a
+  transaction it ends with the statement. It answers `null` when there is no
+  row.
+
+The payment webhook does **not** take the lock yet: a webhook can still land
+between your read and your write. Write money through `PaymentLedger`, whose
+single-column writes do not put back what a webhook changed.
+
 ## What placing writes
 
 In this order, in `Cart::place()` — and `Cart::checkout()`, which is one call
@@ -125,7 +175,8 @@ into it with a fresh order:
    delivery, which only a coupon that [reaches
    delivery](discounts.md#what-a-coupon-reaches) puts there; `0` otherwise,
    `NULL` on an order placed before the column existed.
-   `Order::getFulfillmentReduction()` reads it as cents.
+   `Order::getFulfillmentReduction()` reads it as cents, as
+   `getFulfillmentCost()` reads `fulfillment_cost`.
 4. `prices` — the [price convention](tax.md) the order was placed under.
 5. `fulfillment_method` — the id, as a string — and `fulfillment_attributes`,
    the order's **own copy** of the method's required attributes, as JSON, or
@@ -143,7 +194,9 @@ into it with a fresh order:
    `freezeCustomer($customer)`, the order's **own copy** of who placed it.
    With no customer, both stay exactly as they were: a guest draft already
    carries its identity, and placing must not blank it.
-10. Save; then generate `order_id` and save again, **if there is none yet** —
+10. Save the columns of steps 3 to 9 and `balance` — nothing else, see
+    [Writing an order](payment.md#writing-an-order); a new order is inserted
+    whole. Then generate `order_id` and save it, **if there is none yet** —
     a re-placed order keeps the reference the customer was quoted.
 11. Every cart line, through `Order::add()` — the frozen line total **and the
     line's options**, as the order's own copy. See
@@ -182,10 +235,7 @@ call. The place-step is the same body over an order that already exists:
 
 ```php
 // The project created a draft as the form advanced:
-$draft = new Order();
-$draft->created = time();
-$draft->updated = time();
-$draft->state = OrderState::Draft->value;
+$draft = Order::newDraft(); // state draft, created/updated now, the rest NULL
 $draft->first_name = $form->get('first_name'); // progressively, per save
 $draft->save();
 
@@ -253,6 +303,7 @@ Not redundant, and the difference matters:
 |                                    | Reads                                                      | Use for                          |
 | ---------------------------------- | ---------------------------------------------------------- | -------------------------------- |
 | `$order->getCustomer()`            | the live `ecommerce_customer` row, or **null for a guest** | "whose account is this order on" |
+| `$order->getCustomerId()`          | the `customer` column, without loading the row             | an ownership check, no query     |
 | `$order->getBillingAddress()` etc. | the order's own frozen columns                             | anything printed                 |
 
 `ecommerce_order.customer` is nullable: a guest order has **no** customer row
@@ -348,7 +399,12 @@ $order->getNet(); // paid − returned − credited
 $order->getBalance(); // total − net, stored: > 0 owed, < 0 to give back
 $order->getOutstanding(); // max(0, balance)
 $order->getPaymentPosition(); // canceled, or status + balance, for staff
+$order->getBalanceDue(); // balance while the position is Balance due, else 0
+$order->getToGiveBack(); // −balance while To give back or canceled, else 0
 $order->getPaymentEntries(); // the history itself, oldest first
+$order->getFirstCapture(); // the oldest captured entry, or null
+$order->getPaidAt(); // its created timestamp, or null
+$order->hasLiveAttempt(); // a current attempt, still pending
 $order->getPaymentMethod(); // how the latest capture was paid; 'free' for €0
 $order->getPaymentCardLabel(); // the card's brand, when there is one
 ```
@@ -357,7 +413,16 @@ $order->getPaymentCardLabel(); // the card's brand, when there is one
 actually happened to the money. The balance is the one a list filters on, so
 it is stored; see [Payment](payment.md#the-balance). The payment position
 puts the status and the balance in one word for staff; see
-[Payment](payment.md#where-the-money-stands).
+[Payment](payment.md#where-the-money-stands). `getBalanceDue()` and
+`getToGiveBack()` are its amounts, positive cents read through it, so a
+figure never disagrees with the label; a canceled order's money counts as to
+give back.
+
+The order reads its entries once and remembers them, so these figures cost
+one query together. `forgetPaymentEntries()` drops the memo; `PaymentLedger`
+calls it at every entry point. The memo is the instance's own: a second
+instance of the same row in one request does not see the first one's
+writes.
 
 ## The order reference
 
@@ -470,7 +535,8 @@ foreach ($order->getItems() as $line) {
 `getParent()` is the cart's parent/child link, frozen along with everything
 else — a deposit under its crate, a returnable container under what it
 contains. See [lines that hang off other
-lines](cart.md#lines-that-hang-off-other-lines).
+lines](cart.md#lines-that-hang-off-other-lines). `OrderItem::getParentId()`
+reads the `parent` column without loading the row.
 
 It is written in a **second pass**, after every line has a row: the cart hands
 its lines over in whatever order it holds them, and nothing says a parent
@@ -572,11 +638,13 @@ through the account's single customer row (`UNIQUE` on
 the other scopes: `forUser($id)->placed()` is what a customer-facing history
 page wants. See [Customer](customer.md#one-row-per-account).
 
-`placed()` is spelled `state != 'draft'` rather than `= 'placed'` on purpose,
-so legacy rows — whose column holds `''` — stay in every list they have
-always been in. Canceled orders stay in too: a list that should leave them
-out names the positions it shows (`withPaymentPosition()` without
-`Canceled`).
+`placed()` is spelled `state NOT IN ('', 'draft')` rather than
+`= 'placed'` on purpose, so an order in a state word of the project's own
+stays in every list. Canceled orders stay in too: a list that should leave
+them out names the positions it shows (`withPaymentPosition()` without
+`Canceled`). For a query of the shop's own, `OrderState::placedSqlTest()`
+and `PaymentPosition::sqlTest($positions)` give the same tests as
+`[sql, ...params]`, each with an optional table name or alias.
 
 `owing()` and `toGiveBack()` read the balance alone. A canceled order never
 owes, so it is never in `owing()`; one still holding money is in
@@ -610,9 +678,8 @@ $repository->withPaymentPosition(
 
 The positions are one bracketed `OR` group, so it composes with the other
 scopes. A canceled order is in `Canceled` and in no other position, so
-`withPaymentPosition(Open, BalanceDue)` never lists one. A paid order whose
-balance is `NULL` counts as Paid, and an unknown status as Open, as the order
-reads them. `owing()` and `toGiveBack()` stay the raw balance filters, for
+`withPaymentPosition(Open, BalanceDue)` never lists one. An unknown status
+counts as Open, as the order reads it. `owing()` and `toGiveBack()` stay the raw balance filters, for
 every status.
 
 Only the paid positions (Paid, Balance due, To give back) compare the
@@ -645,12 +712,14 @@ $now->paidRevenue; // cents per bucket of the period, for a chart
   queries.
 - **Paid is `PaymentStatus::Paid` alone.** A refunded order gave its money
   back, and a partly refunded one is no longer worth its `total`.
-- **Placed** is `state = 'placed'`, or `''` on a row older than the column.
-  A canceled order is not counted: it is worth nothing to the shop.
+- **Placed** is `state NOT IN ('', 'draft', 'canceled')`: a state word of
+  the project's own counts. A canceled order is not counted: it is worth
+  nothing to the shop.
 - **The scope is the shop's own.** Whatever else leaves an order out —
   failed payments, test orders — is a WHERE clause and its parameters,
-  `[sql, ...parameters]`, ANDed onto the query. It only narrows: canceled
-  orders cannot be counted back in.
+  `[sql, ...parameters]`, ANDed onto the query —
+  `PaymentPosition::sqlTest([PaymentPosition::Paid])` is one. It only
+  narrows: canceled orders cannot be counted back in.
 
 ## Events
 
@@ -670,7 +739,7 @@ idempotent per order id.
 
 Two protected seams exist for exactly this: `Cart::newOrder()` and
 `Order::newOrderItem()` — plus, for the payment half,
-`Order::getPaymentEntries()` and `PaymentLedger::write()`, which the
+`Order::fetchPaymentEntries()` and `PaymentLedger::write()`, which the
 package's `tests/Support/InMemoryPaymentLedger` keeps in memory. Override each with a subclass whose `save()` keeps to
 memory and the whole of `checkout()` — the money freezing, the customer copy,
 the lines, the events, the payment — runs for real with no connection anywhere

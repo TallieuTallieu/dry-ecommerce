@@ -285,13 +285,14 @@ it('rebalances without moving the status', function (): void {
     expect($heard)->toBe([PaymentPartiallyRefunded::class => 1]);
 });
 
-it('reads the column over the entries', function (): void {
-    // A stored balance is what a list filtered on; the entries only stand
-    // in while the column is empty.
+it('reads the column alone, never the entries', function (): void {
+    // A stored balance is what a list filtered on, so a label reads it too:
+    // an empty column is 0, not worked out from the total and the entries.
     $order = new InMemoryOrder();
     $order->total = 10000;
 
-    expect($order->getBalance())->toBe(10000);
+    expect($order->getBalance())->toBe(0);
+    expect($order->balanceFromEntries())->toBe(10000);
 
     $order->balance = 2500;
 

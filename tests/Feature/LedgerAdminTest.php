@@ -485,14 +485,13 @@ it(
 );
 
 it(
-    'computes the balance of an order the ledger has not touched, and calls it open',
+    'reads the balance placement wrote, and calls an unpaid order open',
     function (): void {
-        // A placed order before its first payment: the column is NULL, so
-        // the balance line computes it; the position reads the status.
-        // A paid order always has the column: the ledger writes it before
-        // the status.
+        // A placed order before its first payment: place() wrote its whole
+        // total as the balance; the position reads the status.
         $order = new InMemoryOrder();
         $order->total = 12000;
+        $order->balance = 12000;
         $order->payment_status = PaymentStatus::Pending->value;
 
         expect(summaryLines($order)['Balance'])->toBe('To come in € 120,00');
@@ -551,6 +550,7 @@ it(
 it('sums a fully refunded order without calling it owed', function (): void {
     $order = new InMemoryOrder();
     $order->total = 12000;
+    $order->balance = 12000;
     $order->payment_status = PaymentStatus::Refunded->value;
     $order->entries = [
         ledgerEntry(EntryKind::Captured, ['amount' => 12000]),
@@ -584,9 +584,11 @@ it(
             'Position' => 'Canceled by shop',
         ]);
 
+        // Written behind the order's back: it reads its entries once.
         $order->entries[] = ledgerEntry(EntryKind::Credited, [
             'amount' => 12000,
         ]);
+        $order->forgetPaymentEntries();
         $order->balance = 0;
 
         expect(summaryLines($order)['Credited'])->toBe('€ 120,00');

@@ -103,13 +103,23 @@ it(
     }
 );
 
-it('cancels a legacy order, which reads as placed', function (): void {
+it('cancels an order in a state word of the project\'s own', function (): void {
+    // A word the package does not know reads as placed.
     [$order, $ledger] = orderToCancel(false);
-    $order->state = '';
+    $order->state = 'shipped';
 
     $ledger->cancel($order);
 
     expect($order->getState())->toBe(OrderState::Canceled);
+});
+
+it('refuses to cancel an order with an empty state', function (): void {
+    // An empty state reads as a draft, as the column's default says.
+    [$order, $ledger] = orderToCancel(false);
+    $order->state = '';
+
+    expect(fn() => $ledger->cancel($order))->toThrow(NotPlaced::class);
+    expect($order->state)->toBe('');
 });
 
 it('refuses to cancel a draft', function (): void {
@@ -250,22 +260,18 @@ it('still reports a canceled order refunded', function (): void {
     expect($heard[PaymentRefunded::class])->toBe(1);
 });
 
-it(
-    'computes a canceled order\'s balance before the ledger wrote it',
-    function (): void {
-        $order = new InMemoryOrder();
-        $order->state = OrderState::Canceled->value;
-        $order->total = 10000;
+it('works out a canceled order\'s balance from its entries', function (): void {
+    $order = new InMemoryOrder();
+    $order->state = OrderState::Canceled->value;
+    $order->total = 10000;
 
-        $entry = new Tnt\Ecommerce\Model\PaymentEntry();
-        $entry->kind = EntryKind::Captured->value;
-        $entry->amount = 2500;
-        $order->keepPaymentEntry($entry);
+    $entry = new Tnt\Ecommerce\Model\PaymentEntry();
+    $entry->kind = EntryKind::Captured->value;
+    $entry->amount = 2500;
+    $order->keepPaymentEntry($entry);
 
-        expect($order->getBalance())->toBe(-2500);
-        expect($order->balanceFromEntries())->toBe(-2500);
-    }
-);
+    expect($order->balanceFromEntries())->toBe(-2500);
+});
 
 it('never re-places a canceled order', function (): void {
     $app = new Oak\Container\Container();

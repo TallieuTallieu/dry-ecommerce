@@ -29,6 +29,7 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
  *
  * ```php
  * new OrderStats(fn() => ['`payment_status` != ?', 'failed']);
+ * new OrderStats(fn() => PaymentPosition::sqlTest([PaymentPosition::Paid]));
  * ```
  *
  * @see docs/orders.md#figures-over-a-period
@@ -89,9 +90,17 @@ final class OrderStats
         $bucketParameters = Period::sql_bucket('`created`', $bounds);
         $bucket = (string) array_shift($bucketParameters);
 
-        $where = '`state` IN (?, ?) AND `created` >= ? AND `created` < ?';
-        // A row from before the state column holds '', and was a real order.
-        $parameters = [OrderState::Placed->value, '', $from, $to];
+        // Placed and not canceled: a word the package does not know counts
+        // as placed, an empty column as a draft.
+        $where =
+            '`state` NOT IN (?, ?, ?) AND `created` >= ? AND `created` < ?';
+        $parameters = [
+            '',
+            OrderState::Draft->value,
+            OrderState::Canceled->value,
+            $from,
+            $to,
+        ];
 
         if ($this->scope !== null) {
             $scopeParameters = ($this->scope)();

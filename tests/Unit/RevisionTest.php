@@ -49,8 +49,10 @@ use Tests\Support\CapturingCreateOrderSequenceTable;
 use Tests\Support\CapturingCreatePaymentEntryTable;
 use Tests\Support\CapturingMakeCustomerUserUnique;
 use Tests\Support\CapturingMakeDiscountCodeUnique;
+use Tests\Support\CapturingMakeOrderBalanceNotNull;
 use Tests\Support\CapturingMakeOrderCustomerNullable;
 use Tests\Support\CapturingMakeOrderPlacementColumnsNullable;
+use Tests\Support\CapturingMakeOrderStateDefaultDraft;
 use Tnt\Dbi\QueryBuilder;
 use Tnt\Ecommerce\Address\AddressType;
 
@@ -1118,4 +1120,60 @@ it('drops the balance and its index on the way down', function (): void {
         'DROP INDEX `idx_balance_state`'
     );
     expect($revision->statements[0])->toContain('DROP COLUMN `balance`');
+});
+
+it(
+    'makes a new order row a draft by default, the schema only',
+    function (): void {
+        // An empty state reads as a draft; no UPDATE touches existing rows.
+        $revision = new CapturingMakeOrderStateDefaultDraft(new QueryBuilder());
+        $revision->up();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_order`'
+        );
+        expect($revision->statements[0])->toContain(
+            "CHANGE `state` `state` VARCHAR(255) NOT NULL DEFAULT 'draft'"
+        );
+    }
+);
+
+it('puts the state default back to \'\' on the way down', function (): void {
+    $revision = new CapturingMakeOrderStateDefaultDraft(new QueryBuilder());
+    $revision->down();
+
+    expect($revision->statements)->toHaveCount(1);
+    expect($revision->statements[0])->toContain(
+        "CHANGE `state` `state` VARCHAR(255) NOT NULL DEFAULT ''"
+    );
+});
+
+it(
+    'makes the balance NOT NULL, 0 by default, the schema only',
+    function (): void {
+        // A row still holding NULL is the project's to fill first; no UPDATE.
+        $revision = new CapturingMakeOrderBalanceNotNull(new QueryBuilder());
+        $revision->up();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_order`'
+        );
+        expect($revision->statements[0])->toContain(
+            'CHANGE `balance` `balance` BIGINT(20) NOT NULL DEFAULT 0'
+        );
+        expect($revision->statements[0])->not->toContain('UNSIGNED');
+    }
+);
+
+it('makes the balance nullable again on the way down', function (): void {
+    $revision = new CapturingMakeOrderBalanceNotNull(new QueryBuilder());
+    $revision->down();
+
+    expect($revision->statements)->toHaveCount(1);
+    expect($revision->statements[0])->toContain(
+        'CHANGE `balance` `balance` BIGINT(20) NULL'
+    );
+    expect($revision->statements[0])->not->toContain('DEFAULT');
 });

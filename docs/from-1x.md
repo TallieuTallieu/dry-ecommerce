@@ -202,8 +202,13 @@ placed-but-unpaid order can be **re-placed**: same row, lines replaced,
 `Created` re-fired; a paid one throws `AlreadyPaid`. Plain `checkout()` is
 unchanged — it is now one call into the same place-step with a fresh order.
 
-Every pre-4.x row is backfilled `placed` (and `''` reads as placed either
-way); `OrderRepository::placed()` is the scope every list should use, and the
+Every pre-4.x row is backfilled `placed`. An empty state reads as a
+**draft** and a word the package does not know as placed, so a project whose
+real orders still hold `''` (or `NULL`) sets them to `placed` before
+upgrading — as it sets an empty `payment_status` on a placed order to
+`pending` and fills a `NULL` `balance` from the ledger
+([the balance](payment.md#the-balance)). `OrderRepository::placed()` is the
+scope every list should use, and the
 `ecommerce:reap-drafts` command deletes drafts nobody touched within
 `ecommerce.cart_lifetime` days. The cart, meanwhile, gained a token (the
 [cookie cart](cart.md#the-cookie-cart)), a link to the order it became, and a
