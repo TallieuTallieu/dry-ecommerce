@@ -299,7 +299,7 @@ class LedgerManager extends Manager
     }
 
     /**
-     * What an entry records, as a sentence: "Received € 211,99 · Bancontact",
+     * What an entry records, as a sentence: "Received € 211,99 · bancontact",
      * "Refunded −€ 20,00", "Mollie reported: Paid". A reported status reads
      * as {@see PaymentStatus::label()}: "Mollie reported: Payment canceled".
      *
@@ -464,19 +464,16 @@ class LedgerManager extends Manager
     }
 
     /**
-     * How a capture was paid — the method, and the card's brand when there
-     * is one — or null on an entry that carries none.
+     * How a capture was paid — the provider's method code as stored, and the
+     * card's brand after a middle dot when there is one — or null on an entry
+     * that carries neither.
      *
      * @param PaymentEntry $entry
      * @return string|null
      */
     public static function method(PaymentEntry $entry): ?string
     {
-        $method = $entry->getMethod();
-        $parts = array_filter([
-            $method === null ? null : self::words($method),
-            $entry->getCardLabel(),
-        ]);
+        $parts = array_filter([$entry->getMethod(), $entry->getCardLabel()]);
 
         return $parts === [] ? null : implode(' · ', $parts);
     }

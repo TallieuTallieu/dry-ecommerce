@@ -22,6 +22,18 @@ trait CapturesRevisionStatements
     public array $statements = [];
 
     /**
+     * The columns the table "already has", for {@see hasColumn()}.
+     *
+     * @var array<int, string>
+     */
+    public array $existingColumns = [];
+
+    protected function hasColumn(string $table, string $column): bool
+    {
+        return in_array($column, $this->existingColumns, true);
+    }
+
+    /**
      * @return void
      */
     protected function execute(): void

@@ -136,7 +136,7 @@ it(
                     'method' => 'bancontact',
                 ])
             )
-        )->toBe('Received € 211,99 · Bancontact');
+        )->toBe('Received € 211,99 · bancontact');
 
         expect(
             LedgerManager::entry(
@@ -146,7 +146,7 @@ it(
                     'card_label' => 'Mastercard',
                 ])
             )
-        )->toBe('Received € 12,50 · Creditcard · Mastercard');
+        )->toBe('Received € 12,50 · creditcard · Mastercard');
 
         expect(
             LedgerManager::entry(
@@ -423,10 +423,10 @@ it(
 
         $entry->method = 'creditcard';
         $entry->card_label = 'Mastercard';
-        expect(LedgerManager::method($entry))->toBe('Creditcard · Mastercard');
+        expect(LedgerManager::method($entry))->toBe('creditcard · Mastercard');
 
         $entry->card_label = null;
-        expect(LedgerManager::method($entry))->toBe('Creditcard');
+        expect(LedgerManager::method($entry))->toBe('creditcard');
 
         $entry->method = null;
         expect(LedgerManager::method($entry))->toBeNull();
