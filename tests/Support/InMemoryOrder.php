@@ -12,7 +12,8 @@ use Tnt\Ecommerce\Model\OrderItem;
  * An order that keeps to memory instead of a table.
  *
  * A real {@see Order} constructs and takes field values with no connection —
- * only `save()` and `add()` reach for one — so overriding those two is enough
+ * only `save()`, `writeColumns()` and `add()` reach for one — so overriding
+ * those is enough
  * to run `Cart::checkout()` end to end in a unit test. Everything the method
  * assigns is assigned to a real `Order`, and read back off it here.
  *
@@ -28,15 +29,20 @@ final class InMemoryOrder extends Order
     use KeepsPaymentEntries;
 
     /**
-     * How many times `save()` was called.
-     *
-     * `checkout()` saves twice, and the second one is not ceremony: `order_id`
-     * is built from the id the first save hands back. A test that watched only
-     * the final state could not tell that apart from a single save.
+     * How many times `save()` was called — the insert of a new order.
      *
      * @var int
      */
     public int $saveCount = 0;
+
+    /**
+     * The columns each `saveColumns()` UPDATE wrote, in order, `updated`
+     * included. `checkout()` inserts, then writes `order_id` alone: it is
+     * built from the id the insert hands back.
+     *
+     * @var list<list<string>>
+     */
+    public array $columnSaves = [];
 
     /**
      * The lines added to this order, in the order they arrived.
@@ -85,6 +91,20 @@ final class InMemoryOrder extends Order
         if ($this->id === null) {
             $this->id = 1;
         }
+    }
+
+    /**
+     * Keeps the column list rather than running the UPDATE.
+     *
+     * @param string $sql
+     * @param list<mixed> $params
+     * @return void
+     */
+    protected function writeColumns(string $sql, array $params): void
+    {
+        preg_match_all('/`(\w+)` = \?/', $sql, $matches);
+
+        $this->columnSaves[] = array_values(array_diff($matches[1], ['id']));
     }
 
     /**

@@ -77,17 +77,23 @@ it('still freezes a customer when one checks out', function (): void {
     expect($cart->placed()->getEmail())->toBe('an@example.be');
 });
 
-it('reads a legacy order as placed', function (): void {
-    // Every order from before the state column was a real one — '' and words
-    // this package does not know both read Placed, mirroring how
-    // getPaymentStatus() reads legacy '' as the status that claims nothing.
-    $legacy = new InMemoryOrder();
+it('reads an empty state as a draft', function (): void {
+    // As the column's default says; NULL and '' alike.
+    $order = new InMemoryOrder();
 
-    expect($legacy->getState())->toBe(OrderState::Placed);
+    expect($order->getState())->toBe(OrderState::Draft);
 
-    $legacy->state = 'authorised';
+    $order->state = '';
 
-    expect($legacy->getState())->toBe(OrderState::Placed);
+    expect($order->getState())->toBe(OrderState::Draft);
+});
+
+it('reads a state word of the project\'s own as placed', function (): void {
+    // As OrderRepository::placed() and OrderStats read it in SQL.
+    $order = new InMemoryOrder();
+    $order->state = 'authorised';
+
+    expect($order->getState())->toBe(OrderState::Placed);
 });
 
 it('reads a draft as a draft', function (): void {

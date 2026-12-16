@@ -80,12 +80,21 @@ it('never calls a draft re-placeable', function (): void {
     expect($order->isRePlaceable())->toBeFalse();
 });
 
-it('reads a legacy row as re-placeable', function (): void {
-    // Pre-lifecycle rows hold '' in state and have no ledger entries: state
-    // reads placed and nothing was captured. An order never saved has no
-    // entries, so a plain Order answers without a query.
+it('reads an empty state as a draft, never re-placeable', function (): void {
+    // An order never saved has no entries, so a plain Order answers without
+    // a query.
     $order = new Order();
     $order->state = '';
 
-    expect($order->isRePlaceable())->toBeTrue();
+    expect($order->isRePlaceable())->toBeFalse();
 });
+
+it(
+    'reads a state word of the project\'s own as placed, so re-placeable',
+    function (): void {
+        $order = new Order();
+        $order->state = 'authorised';
+
+        expect($order->isRePlaceable())->toBeTrue();
+    }
+);
