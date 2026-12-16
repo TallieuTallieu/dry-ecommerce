@@ -1154,3 +1154,33 @@ it(
         );
     }
 );
+
+it('leaves a detail column the shop already has alone', function (): void {
+    $revision = new CapturingAddOrderDetailColumns(new QueryBuilder());
+    $revision->existingColumns = ['remark', 'telephone'];
+    $revision->up();
+
+    expect($revision->statements)->toHaveCount(1);
+    expect($revision->statements[0])->not->toContain('`remark`');
+    expect($revision->statements[0])->not->toContain('`telephone`');
+    expect($revision->statements[0])->toContain(
+        'ADD `channel` VARCHAR(64) NULL'
+    );
+    expect($revision->statements[0])->toContain('ADD `fulfilled_at` INT');
+});
+
+it(
+    'runs nothing when the shop already has every detail column',
+    function (): void {
+        $revision = new CapturingAddOrderDetailColumns(new QueryBuilder());
+        $revision->existingColumns = [
+            'remark',
+            'telephone',
+            'channel',
+            'fulfilled_at',
+        ];
+        $revision->up();
+
+        expect($revision->statements)->toBe([]);
+    }
+);

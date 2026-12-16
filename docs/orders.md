@@ -333,6 +333,12 @@ Three nullable columns most shops keep on an order, written by the project
 
 Each reads `''` while unset. The package writes none of them.
 
+The revision adds only the columns the table lacks. A shop that already has
+its own `remark` or `telephone` keeps it, data and all, as long as the type
+matches. To move its own column onto one of these names, rename it in a
+revision of its own that runs first (a pin before the package's version,
+see oak's file-based revisions): the package then leaves it as it is.
+
 ## Fulfilled
 
 `fulfilled_at` is when the order went out, in unix time; `getFulfilledAt()`
