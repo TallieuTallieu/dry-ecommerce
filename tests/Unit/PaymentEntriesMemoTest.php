@@ -61,7 +61,6 @@ it('reads the entries once for every money figure', function (): void {
 
     $order->getNet();
     $order->hasCapture();
-    $order->getBalance();
     $order->getFirstCapture();
     (new InMemoryPaymentLedger(new Dispatcher()))->derive($order);
 

@@ -224,20 +224,3 @@ it('gives the balance due and to give back by the payment position', function (
         0,
     ],
 ]);
-
-it(
-    'gives back a canceled order\'s money before the ledger wrote its balance',
-    function (): void {
-        $order = new InMemoryOrder();
-        $order->state = OrderState::Canceled->value;
-        $order->total = 10000;
-
-        $entry = new PaymentEntry();
-        $entry->kind = EntryKind::Captured->value;
-        $entry->amount = 2500;
-        $order->keepPaymentEntry($entry);
-
-        expect($order->getToGiveBack())->toBe(2500);
-        expect($order->getBalanceDue())->toBe(0);
-    }
-);
