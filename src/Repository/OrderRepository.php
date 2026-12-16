@@ -32,6 +32,46 @@ class OrderRepository extends Repository
     }
 
     /**
+     * The order, read and row-locked in one `SELECT … FOR UPDATE`, or null
+     * when there is none. Starts no transaction: call it inside one, else
+     * the lock ends with the statement. The read is the current row, not the
+     * transaction's snapshot, so it sees what the lock waited for. Ignores
+     * this repository's other filters. Most callers want
+     * {@see \Tnt\Ecommerce\Order\OrderLock::run()}, which opens the
+     * transaction; inside a transaction of your own, call this. See
+     * docs/orders.md#locking-an-order.
+     *
+     * @param int $id
+     * @return Order|null
+     */
+    public function lock(int $id): ?Order
+    {
+        return $this->lockingRead(
+            'SELECT * FROM `' .
+                Order::get_full_table_name() .
+                '` WHERE `id` = ? FOR UPDATE',
+            $id
+        );
+    }
+
+    /**
+     * The one statement {@see lock()} sends. A test seam like
+     * {@see \Tnt\Ecommerce\Payment\PaymentLedger::writeBalance()}.
+     *
+     * @param string $sql
+     * @param int $id
+     * @return Order|null
+     */
+    protected function lockingRead(string $sql, int $id): ?Order
+    {
+        foreach (Order::query($sql, $id) as $order) {
+            return $order instanceof Order ? $order : null;
+        }
+
+        return null;
+    }
+
+    /**
      * Filter by the public order reference (`12-K4M7QX9RTB` by default — see
      * {@see \Tnt\Ecommerce\Contracts\OrderReferenceInterface}), not the
      * primary key. Finding an order by it does not establish that the person asking
