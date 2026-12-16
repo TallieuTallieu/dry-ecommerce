@@ -3,7 +3,9 @@
 The package ships two admin screens: a read-only **Ledger** of every payment
 ledger entry, and **Coupons** for [the shipped coupon](discounts.md#the-shipped-coupon).
 It has no Orders screen. A shop builds its own, because what an order screen
-shows is the shop's business.
+shows is the shop's business; the package hands it
+[a payment position filter](#the-payment-position-filter) and
+[a Cancel order action](#cancel-order) to put in it.
 
 ## Turning it on
 
@@ -39,7 +41,7 @@ payment reads top-down as what happened to it. The footer says
 | Kind                  | Reads                                                         |
 | --------------------- | ------------------------------------------------------------- |
 | `attempt_started`     | Attempt started, with a link to the provider's dashboard      |
-| `status_reported`     | Mollie reported: Paid                                         |
+| `status_reported`     | Mollie reported: Paid (the status's `label()`)                |
 | `captured`            | Received € 211,99 · bancontact (the method, and a card brand) |
 | `refunded`            | Refunded −€ 20,00                                             |
 | `refund_reversed`     | Refund reversed € 20,00                                       |
@@ -117,14 +119,14 @@ $this->add_subpage(
 );
 ```
 
-| Line     | Shows                                                                                           |
-| -------- | ----------------------------------------------------------------------------------------------- |
-| Total    | The order's frozen total.                                                                       |
-| Paid     | `getPaid()`: the money captured.                                                                |
-| Credited | `getCredited()`: given back other than by a refund, a code say.                                 |
-| Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.                               |
-| Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00.                   |
-| Position | `getPaymentPosition()`: the payment position, under the balance; Canceled for a canceled order. |
+| Line     | Shows                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------- |
+| Total    | The order's frozen total.                                                                               |
+| Paid     | `getPaid()`: the money captured.                                                                        |
+| Credited | `getCredited()`: given back other than by a refund, a code say.                                         |
+| Refunded | `getReturned()`: refunds and chargebacks, less what was reversed.                                       |
+| Balance  | `getBalance()` in words: **To come in € x**, **To give back € x**, or € 0,00.                           |
+| Position | `getPaymentPosition()`: the payment position, under the balance; Canceled by shop for a canceled order. |
 
 The balance gets words only while it means money to come in or give back: a
 pending order (its whole total), a paid one (the difference a change of
@@ -136,6 +138,82 @@ its whole total. It never says "balance due", which is a paid order's payment
 position, shown on the line under it (see
 [Payment](payment.md#where-the-money-stands)).
 Amounts are euros, as the Ledger writes them (`LedgerManager::euros()`).
+
+## The payment position filter
+
+`Tnt\Ecommerce\Admin\PaymentPositionFilter`, a dry `EnumFilter` on the
+[payment position](payment.md#where-the-money-stands) for the shop's own
+orders list. It tests the SQL
+[`withPaymentPosition()`](orders.md#filtering-by-payment-position) builds, so
+the list, the repository and the order's label never disagree:
+
+```php
+use Tnt\Ecommerce\Admin\PaymentPositionFilter;
+use Tnt\Ecommerce\Payment\PaymentPosition;
+
+$this->index->add_filter(
+    new PaymentPositionFilter([
+        'default_checked' => [PaymentPosition::BalanceDue->value],
+    ])
+);
+```
+
+| Option            | Default        | What it does                                       |
+| ----------------- | -------------- | -------------------------------------------------- |
+| `title`           | `Payment`      | The filter's heading.                              |
+| `multiple`        | `true`         | Several positions at once, as one `OR`.            |
+| `default_checked` | none           | Position values checked when the list opens.       |
+| `positions`       | every position | The `PaymentPosition`s offered, in the enum order. |
+
+Its id, and the key its selection is posted under, is `payment_position`;
+there is no such column. Its options are `PaymentPosition::options()`, with
+their labels and colours. The counts beside them group the list by a
+`CASE WHEN … END` that reads each order's position the way
+`PaymentPosition::of()` does, Canceled first: dry's own `EnumFilter` would
+group by the missing column.
+
+## Cancel order
+
+`Tnt\Ecommerce\Admin\CancelOrderAction`, a dry `Execute` action for the
+shop's own order manager: id `cancel`, the cancel icon, a red confirm, and
+shown in the record's header. It calls
+[`PaymentLedger::cancel()`](orders.md#canceling-an-order) and refunds
+nothing.
+
+```php
+use Tnt\Ecommerce\Admin\CancelOrderAction;
+use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Payment\PaymentLedger;
+use Tnt\Ecommerce\Payment\PaymentStatus;
+
+$this->actions[] = $cancel = new CancelOrderAction(
+    $app->get(PaymentLedger::class),
+    // The shop's own rules: a reason not to, or null to go ahead.
+    static fn(Order $order): ?string => $order->getPaymentStatus() ===
+    PaymentStatus::Pending
+        ? 'its payment is still pending.'
+        : null
+);
+
+// In the list (a row popout, say), on orders not canceled yet:
+$this->index->add_component(CancelOrderAction::link($cancel));
+```
+
+It answers with a message, never an API error, since the header offers it on
+every order:
+
+| Order                      | Message                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| canceled, money kept       | Order 2600012 canceled. € 100,00 was paid and is not refunded: refund it at the provider or credit it. |
+| canceled, nothing kept     | Order 2600012 canceled.                                                                                |
+| already canceled           | Order 2600012 was not canceled: it already was.                                                        |
+| a draft                    | Order #12 was not canceled: it is a draft, never placed.                                               |
+| refused by the shop's rule | Order 2600012 was not canceled: _the rule's reason_                                                    |
+
+The order is named by its reference, or `#` and its row id before it has
+one. The money kept is `getNet()`. The shop's rule runs only on an order not
+canceled yet. `link($cancel)` is the action's link in a `Conditional` on
+`state` not `canceled`.
 
 ## Coupons
 

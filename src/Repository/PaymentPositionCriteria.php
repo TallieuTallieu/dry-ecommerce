@@ -22,8 +22,12 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
  * no other position, and a status the enum does not know (NULL, a legacy '')
  * counts as Open, as `Order::getPaymentStatus()` reads it.
  *
- * @internal Built by {@see OrderRepository::withPaymentPosition()}; its terms
- *           also make {@see PaymentPosition::sqlTest()}.
+ * {@see terms()} gives the same terms to {@see PaymentPosition::sqlTest()},
+ * and {@see sql()} and {@see caseSql()} to
+ * {@see \Tnt\Ecommerce\Admin\PaymentPositionFilter}, so a stats scope, a
+ * list filter and the repository never disagree.
+ *
+ * @internal Built by {@see OrderRepository::withPaymentPosition()}.
  */
 final class PaymentPositionCriteria implements CriteriaInterface
 {
@@ -67,12 +71,71 @@ final class PaymentPositionCriteria implements CriteriaInterface
      */
     public static function terms(array $positions, string $table): array
     {
-        $status = $table . '`payment_status`';
-        $balance = $table . '`balance`';
-        $state = $table . '`state`';
         $terms = [];
 
         foreach (array_unique($positions, SORT_REGULAR) as $position) {
+            $terms[] = self::bracketed($position, $table);
+        }
+
+        return $terms;
+    }
+
+    /**
+     * The positions as one bracketed OR group on the given table, the terms
+     * {@see apply()} writes: what a dry list filter tests
+     * ({@see \Tnt\Ecommerce\Admin\PaymentPositionFilter}).
+     *
+     * @param non-empty-list<PaymentPosition> $positions
+     * @param string $table The unquoted table name
+     * @return Raw
+     */
+    public static function sql(array $positions, string $table): Raw
+    {
+        $terms = [];
+        $bindings = [];
+
+        foreach (
+            self::terms($positions, '`' . $table . '`.')
+            as [$field, $operator, $value]
+        ) {
+            $terms[] =
+                $field->getValue() . ' ' . $operator . ' ' . $value->getValue();
+            array_push(
+                $bindings,
+                ...$field->getBindings(),
+                ...$value->getBindings()
+            );
+        }
+
+        return new Raw('(' . implode(' OR ', $terms) . ')', $bindings);
+    }
+
+    /**
+     * A `CASE WHEN … END` that reads each row's position value, in the order
+     * {@see PaymentPosition::of()} decides: Canceled first, then the status
+     * and the balance. Every row lands on one; what a dry filter groups its
+     * option counts by.
+     *
+     * @param string $table The unquoted table name
+     * @return Raw
+     */
+    public static function caseSql(string $table): Raw
+    {
+        [$status, $balance, $state] = self::columns('`' . $table . '`.');
+        $sql = 'CASE';
+        $bindings = [];
+
+        foreach (
+            [
+                PaymentPosition::Canceled,
+                ...array_filter(
+                    PaymentPosition::cases(),
+                    static fn(PaymentPosition $position): bool => $position !==
+                        PaymentPosition::Canceled
+                ),
+            ]
+            as $position
+        ) {
             [$field, $operator, $value] = self::term(
                 $position,
                 $status,
@@ -80,27 +143,78 @@ final class PaymentPositionCriteria implements CriteriaInterface
                 $state
             );
 
-            // Every position but Canceled reads a live order only.
-            if ($position !== PaymentPosition::Canceled) {
-                $field = new Raw($state . ' != ? AND ' . $field->getValue(), [
-                    OrderState::Canceled->value,
-                    ...$field->getBindings(),
-                ]);
-            }
-
-            $terms[] = [
-                new Raw('(' . $field->getValue(), $field->getBindings()),
-                $operator,
-                new Raw($value->getValue() . ')', $value->getBindings()),
-            ];
+            $sql .=
+                ' WHEN ' .
+                $field->getValue() .
+                ' ' .
+                $operator .
+                ' ' .
+                $value->getValue() .
+                ' THEN ?';
+            array_push(
+                $bindings,
+                ...$field->getBindings(),
+                ...$value->getBindings()
+            );
+            $bindings[] = $position->value;
         }
 
-        return $terms;
+        return new Raw($sql . ' END', $bindings);
+    }
+
+    /**
+     * One position as {@see apply()} writes it: in brackets of its own, and
+     * for every position but Canceled after the live-order test.
+     *
+     * @param PaymentPosition $position
+     * @param string $table The table's qualifier, `` `ecommerce_order`. `` or ''
+     * @return array{0: Raw, 1: string, 2: Raw}
+     */
+    private static function bracketed(
+        PaymentPosition $position,
+        string $table
+    ): array {
+        [$status, $balance, $state] = self::columns($table);
+        [$field, $operator, $value] = self::term(
+            $position,
+            $status,
+            $balance,
+            $state
+        );
+
+        // Every position but Canceled reads a live order only.
+        if ($position !== PaymentPosition::Canceled) {
+            $field = new Raw($state . ' != ? AND ' . $field->getValue(), [
+                OrderState::Canceled->value,
+                ...$field->getBindings(),
+            ]);
+        }
+
+        return [
+            new Raw('(' . $field->getValue(), $field->getBindings()),
+            $operator,
+            new Raw($value->getValue() . ')', $value->getBindings()),
+        ];
+    }
+
+    /**
+     * The status, balance and state columns, qualified with the table.
+     *
+     * @param string $table The table's qualifier, `` `ecommerce_order`. `` or ''
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private static function columns(string $table): array
+    {
+        return [
+            $table . '`payment_status`',
+            $table . '`balance`',
+            $table . '`state`',
+        ];
     }
 
     /**
      * One position as a `field operator value` condition, unbracketed;
-     * {@see terms()} adds the brackets, and the live-order test before it.
+     * {@see bracketed()} adds the brackets, and the live-order test before it.
      *
      * @param PaymentPosition $position
      * @param string $status The qualified status column
@@ -117,7 +231,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
         $paid = PaymentStatus::Paid->value;
 
         return match ($position) {
-            // Brackets of its own: the live-order test terms() ANDs in front
+            // Brackets of its own: the live-order test bracketed() ANDs in front
             // would otherwise bind to the IS NULL alone.
             PaymentPosition::Open => [
                 new Raw('(' . $status . ' IS NULL OR ' . $status),

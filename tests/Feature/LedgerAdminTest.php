@@ -199,6 +199,19 @@ it('reads the entries around the money', function (): void {
         )
     )->toBe('Mollie reported: Partially refunded');
 
+    // The payment's own word, not the shop canceling the order.
+    expect(
+        LedgerManager::entry(
+            ledgerEntry(EntryKind::StatusReported, ['status' => 'canceled'])
+        )
+    )->toBe('Mollie reported: Payment canceled');
+
+    expect(
+        LedgerManager::entry(
+            ledgerEntry(EntryKind::StatusReported, ['status' => 'authorized'])
+        )
+    )->toBe('Mollie reported: Authorized');
+
     expect(
         LedgerManager::entry(
             ledgerEntry(EntryKind::StatusReported, ['status' => null])
@@ -568,7 +581,7 @@ it(
             'Credited' => '€ 0,00',
             'Refunded' => '€ 0,00',
             'Balance' => 'To give back € 120,00',
-            'Position' => 'Canceled',
+            'Position' => 'Canceled by shop',
         ]);
 
         // Written behind the order's back: it reads its entries once.
@@ -580,7 +593,7 @@ it(
 
         expect(summaryLines($order)['Credited'])->toBe('€ 120,00');
         expect(summaryLines($order)['Balance'])->toBe('€ 0,00');
-        expect(summaryLines($order)['Position'])->toBe('Canceled');
+        expect(summaryLines($order)['Position'])->toBe('Canceled by shop');
     }
 );
 

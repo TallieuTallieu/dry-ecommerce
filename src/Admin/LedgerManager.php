@@ -300,7 +300,8 @@ class LedgerManager extends Manager
 
     /**
      * What an entry records, as a sentence: "Received € 211,99 · bancontact",
-     * "Refunded −€ 20,00", "Mollie reported: Paid".
+     * "Refunded −€ 20,00", "Mollie reported: Paid". A reported status reads
+     * as {@see PaymentStatus::label()}: "Mollie reported: Payment canceled".
      *
      * @param PaymentEntry $entry
      * @return string
@@ -318,7 +319,10 @@ class LedgerManager extends Manager
 
             return $status === ''
                 ? self::provider($entry) . ' reported a status'
-                : self::provider($entry) . ' reported: ' . self::words($status);
+                : self::provider($entry) .
+                        ' reported: ' .
+                        (PaymentStatus::tryFrom($status)?->label() ??
+                            self::words($status));
         }
 
         if (!$kind->movesMoney()) {
