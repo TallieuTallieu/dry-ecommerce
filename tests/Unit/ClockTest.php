@@ -172,6 +172,8 @@ it("stamps a checked-out order with the cart's clock", function (): void {
     );
 
     $cart->add(new FakeBuyable('1', 1000));
+    // saveColumns() stamps `updated` from the static Clock, as models do.
+    Clock::set($clock);
 
     Oak\Facade::setContainer($app = new Oak\Container\Container());
     $app->singleton(

@@ -114,8 +114,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
         /** @phpstan-ignore new.static */
         $order = new static();
         $order->state = OrderState::Draft->value;
-        $order->created = time();
-        $order->updated = time();
+        $order->created = Clock::time();
+        $order->updated = Clock::time();
 
         return $order;
     }
@@ -164,7 +164,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
             }
         }
 
-        $this->updated = time();
+        $this->updated = Clock::time();
 
         if ($this->id === null) {
             $this->save();
