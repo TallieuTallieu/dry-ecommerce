@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.29.0 - 2026-12-16
+
+### Features
+
+- **ecommerce:** Pay an order again, receive money outside the gateway, abandon an attempt
+
 ## 3.28.0 - 2026-12-16
 
 ### Features
