@@ -31,6 +31,7 @@ use Tests\Support\CapturingAddFulfillmentAttributesToOrderTable;
 use Tests\Support\CapturingAddFulfillmentReductionToOrderTable;
 use Tests\Support\CapturingAddIndexesToEcommerceTables;
 use Tests\Support\CapturingAddOptionsToLineTables;
+use Tests\Support\CapturingAddOrderDetailColumns;
 use Tests\Support\CapturingAddOrderLineIndexes;
 use Tests\Support\CapturingAddOrderStateColumn;
 use Tests\Support\CapturingAddParentToLineTables;
@@ -1177,3 +1178,67 @@ it('makes the balance nullable again on the way down', function (): void {
     );
     expect($revision->statements[0])->not->toContain('DEFAULT');
 });
+
+it(
+    'gives the order its remark, telephone, channel and fulfilled time',
+    function (): void {
+        $revision = new CapturingAddOrderDetailColumns(new QueryBuilder());
+        $revision->up();
+
+        // Schema only: every existing row keeps NULL.
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_order`'
+        );
+        expect($revision->statements[0])->toContain('ADD `remark` TEXT NULL');
+        expect($revision->statements[0])->toContain(
+            'ADD `telephone` VARCHAR(255) NULL'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD `channel` VARCHAR(64) NULL'
+        );
+        expect($revision->statements[0])->toContain('ADD `fulfilled_at` INT');
+        expect($revision->statements[0])->not->toContain('UPDATE');
+
+        $revision = new CapturingAddOrderDetailColumns(new QueryBuilder());
+        $revision->down();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain('DROP COLUMN `remark`');
+        expect($revision->statements[0])->toContain('DROP COLUMN `telephone`');
+        expect($revision->statements[0])->toContain('DROP COLUMN `channel`');
+        expect($revision->statements[0])->toContain(
+            'DROP COLUMN `fulfilled_at`'
+        );
+    }
+);
+
+it('leaves a detail column the shop already has alone', function (): void {
+    $revision = new CapturingAddOrderDetailColumns(new QueryBuilder());
+    $revision->existingColumns = ['remark', 'telephone'];
+    $revision->up();
+
+    expect($revision->statements)->toHaveCount(1);
+    expect($revision->statements[0])->not->toContain('`remark`');
+    expect($revision->statements[0])->not->toContain('`telephone`');
+    expect($revision->statements[0])->toContain(
+        'ADD `channel` VARCHAR(64) NULL'
+    );
+    expect($revision->statements[0])->toContain('ADD `fulfilled_at` INT');
+});
+
+it(
+    'runs nothing when the shop already has every detail column',
+    function (): void {
+        $revision = new CapturingAddOrderDetailColumns(new QueryBuilder());
+        $revision->existingColumns = [
+            'remark',
+            'telephone',
+            'channel',
+            'fulfilled_at',
+        ];
+        $revision->up();
+
+        expect($revision->statements)->toBe([]);
+    }
+);

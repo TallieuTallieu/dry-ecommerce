@@ -46,4 +46,24 @@ abstract class DatabaseRevision
     {
         Connection::get()->query($sql);
     }
+
+    /**
+     * Whether the table already has the column — for a revision adding a
+     * column a shop may have made itself. A seam like {@see execute()}.
+     *
+     * @param string $table
+     * @param string $column
+     * @return bool
+     */
+    protected function hasColumn(string $table, string $column): bool
+    {
+        $count = Connection::get()->query_field(
+            'SELECT COUNT(*) FROM information_schema.COLUMNS' .
+                ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+            $table,
+            $column
+        );
+
+        return is_numeric($count) && (int) $count > 0;
+    }
 }
