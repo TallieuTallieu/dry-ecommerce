@@ -54,6 +54,8 @@ class PaymentLedger
         string $provider,
         PaymentOutcome $outcome
     ): void {
+        $order->forgetPaymentEntries();
+
         $paymentId = match (true) {
             $outcome instanceof PaymentRedirect => $outcome->paymentId,
             $outcome instanceof PaymentSettled => $outcome->report->paymentId,
@@ -123,6 +125,8 @@ class PaymentLedger
         string $provider,
         PaymentReport $report
     ): void {
+        $order->forgetPaymentEntries();
+
         /** @var array<string, true> $written provider|kind|reference */
         $written = [];
 
@@ -248,6 +252,8 @@ class PaymentLedger
         string $provider,
         string $reference
     ): void {
+        $order->forgetPaymentEntries();
+
         $movement = new Movement(EntryKind::Credited, $reference, $amount);
 
         foreach ($order->getPaymentEntries() as $entry) {
@@ -295,6 +301,8 @@ class PaymentLedger
      */
     public function cancel(Order $order): void
     {
+        $order->forgetPaymentEntries();
+
         if ($order->getState() === OrderState::Draft) {
             throw NotPlaced::order($order);
         }
@@ -338,6 +346,7 @@ class PaymentLedger
      */
     public function recompute(Order $order): void
     {
+        $order->forgetPaymentEntries();
         $this->rebalance($order);
         $this->settle($order, $this->derive($order));
     }
@@ -354,6 +363,7 @@ class PaymentLedger
      */
     public function rebalance(Order $order): void
     {
+        $order->forgetPaymentEntries();
         $balance = $order->balanceFromEntries();
 
         $this->writeBalance($order, $balance);

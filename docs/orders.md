@@ -125,7 +125,8 @@ into it with a fresh order:
    delivery, which only a coupon that [reaches
    delivery](discounts.md#what-a-coupon-reaches) puts there; `0` otherwise,
    `NULL` on an order placed before the column existed.
-   `Order::getFulfillmentReduction()` reads it as cents.
+   `Order::getFulfillmentReduction()` reads it as cents, as
+   `getFulfillmentCost()` reads `fulfillment_cost`.
 4. `prices` — the [price convention](tax.md) the order was placed under.
 5. `fulfillment_method` — the id, as a string — and `fulfillment_attributes`,
    the order's **own copy** of the method's required attributes, as JSON, or
@@ -182,10 +183,7 @@ call. The place-step is the same body over an order that already exists:
 
 ```php
 // The project created a draft as the form advanced:
-$draft = new Order();
-$draft->created = time();
-$draft->updated = time();
-$draft->state = OrderState::Draft->value;
+$draft = Order::newDraft(); // state draft, created/updated now, the rest NULL
 $draft->first_name = $form->get('first_name'); // progressively, per save
 $draft->save();
 
@@ -253,6 +251,7 @@ Not redundant, and the difference matters:
 |                                    | Reads                                                      | Use for                          |
 | ---------------------------------- | ---------------------------------------------------------- | -------------------------------- |
 | `$order->getCustomer()`            | the live `ecommerce_customer` row, or **null for a guest** | "whose account is this order on" |
+| `$order->getCustomerId()`          | the `customer` column, without loading the row             | an ownership check, no query     |
 | `$order->getBillingAddress()` etc. | the order's own frozen columns                             | anything printed                 |
 
 `ecommerce_order.customer` is nullable: a guest order has **no** customer row
@@ -348,7 +347,12 @@ $order->getNet(); // paid − returned − credited
 $order->getBalance(); // total − net, stored: > 0 owed, < 0 to give back
 $order->getOutstanding(); // max(0, balance)
 $order->getPaymentPosition(); // canceled, or status + balance, for staff
+$order->getBalanceDue(); // balance while the position is Balance due, else 0
+$order->getToGiveBack(); // −balance while To give back or canceled, else 0
 $order->getPaymentEntries(); // the history itself, oldest first
+$order->getFirstCapture(); // the oldest captured entry, or null
+$order->getPaidAt(); // its created timestamp, or null
+$order->hasLiveAttempt(); // a current attempt, still pending
 $order->getPaymentMethod(); // how the latest capture was paid; 'free' for €0
 $order->getPaymentCardLabel(); // the card's brand, when there is one
 ```
@@ -357,7 +361,16 @@ $order->getPaymentCardLabel(); // the card's brand, when there is one
 actually happened to the money. The balance is the one a list filters on, so
 it is stored; see [Payment](payment.md#the-balance). The payment position
 puts the status and the balance in one word for staff; see
-[Payment](payment.md#where-the-money-stands).
+[Payment](payment.md#where-the-money-stands). `getBalanceDue()` and
+`getToGiveBack()` are its amounts, positive cents read through it, so a
+figure never disagrees with the label; a canceled order's money counts as to
+give back.
+
+The order reads its entries once and remembers them, so these figures cost
+one query together. `forgetPaymentEntries()` drops the memo; `PaymentLedger`
+calls it at every entry point. The memo is the instance's own: a second
+instance of the same row in one request does not see the first one's
+writes.
 
 ## The order reference
 
@@ -470,7 +483,8 @@ foreach ($order->getItems() as $line) {
 `getParent()` is the cart's parent/child link, frozen along with everything
 else — a deposit under its crate, a returnable container under what it
 contains. See [lines that hang off other
-lines](cart.md#lines-that-hang-off-other-lines).
+lines](cart.md#lines-that-hang-off-other-lines). `OrderItem::getParentId()`
+reads the `parent` column without loading the row.
 
 It is written in a **second pass**, after every line has a row: the cart hands
 its lines over in whatever order it holds them, and nothing says a parent
@@ -670,7 +684,7 @@ idempotent per order id.
 
 Two protected seams exist for exactly this: `Cart::newOrder()` and
 `Order::newOrderItem()` — plus, for the payment half,
-`Order::getPaymentEntries()` and `PaymentLedger::write()`, which the
+`Order::fetchPaymentEntries()` and `PaymentLedger::write()`, which the
 package's `tests/Support/InMemoryPaymentLedger` keeps in memory. Override each with a subclass whose `save()` keeps to
 memory and the whole of `checkout()` — the money freezing, the customer copy,
 the lines, the events, the payment — runs for real with no connection anywhere
