@@ -49,8 +49,8 @@ payment reads top-down as what happened to it. The footer says
 
 An amount is in euros, negative where the money went back to the customer. A
 kind added later reads as its own name, with its amount if it moves money.
-The method reads as stored unless the provider registered its words with
-[`PaymentMethodLabel`](payment.md#how-it-was-paid).
+The method reads as stored: the provider's code, not capitalised, with the
+card's brand after a middle dot.
 The attempt and the reported statuses are muted, so the money stands out. An
 empty cell reads `-`. The view popup still shows every column as stored.
 
