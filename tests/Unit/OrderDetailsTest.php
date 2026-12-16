@@ -79,9 +79,12 @@ it('refuses a draft and a canceled order', function (OrderState $state): void {
     expect($order->getFulfilledAt())->toBeNull();
 })->with([OrderState::Draft, OrderState::Canceled]);
 
-it('marks a legacy order, which reads as placed', function (): void {
-    $order = orderToFulfil();
-    $order->state = '';
+it(
+    'refuses an order with an empty state, which reads as a draft',
+    function (): void {
+        $order = orderToFulfil();
+        $order->state = '';
 
-    expect($order->markFulfilled(1781524800))->toBeTrue();
-});
+        expect($order->markFulfilled(1781524800))->toBeFalse();
+    }
+);

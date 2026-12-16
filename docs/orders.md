@@ -407,7 +407,7 @@ $order->markFulfilled(); // false: it already was
   `true`; marking again keeps the first time. Do not `save()` a copy of the
   order loaded before the mark: it would put `NULL` back.
 - **Only a placed order.** A draft or a canceled order answers `false` and
-  writes nothing. A legacy order (state `''`) reads as placed.
+  writes nothing. An empty state reads as a draft, so it is refused too.
 - **No undo, no event.** Nothing clears it, and nothing is dispatched: the
   caller that got `true` does what follows.
 
