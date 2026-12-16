@@ -19,11 +19,11 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
  * beside it. The brackets wrap the column and the value rather than the whole
  * condition, so MySQL still sees a plain comparison on the balance index.
  * Mirrors {@see PaymentPosition::of()}: a canceled order is Canceled and in
- * no other position, a paid order whose balance is NULL counts as Paid, and a
- * status the enum does not know (NULL, a legacy '') counts as Open, as
- * `Order::getPaymentStatus()` reads it.
+ * no other position, and a status the enum does not know (NULL, a legacy '')
+ * counts as Open, as `Order::getPaymentStatus()` reads it.
  *
- * @internal Built by {@see OrderRepository::withPaymentPosition()}.
+ * @internal Built by {@see OrderRepository::withPaymentPosition()}; its terms
+ *           also make {@see PaymentPosition::sqlTest()}.
  */
 final class PaymentPositionCriteria implements CriteriaInterface
 {
@@ -35,7 +35,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
      */
     public function __construct(array $positions)
     {
-        $this->positions = array_values(array_unique($positions, SORT_REGULAR));
+        $this->positions = $positions;
     }
 
     /**
@@ -43,45 +43,64 @@ final class PaymentPositionCriteria implements CriteriaInterface
      */
     public function apply(QueryBuilder $queryBuilder): void
     {
-        $table = '`' . $queryBuilder->getTable() . '`.';
-        $status = $table . '`payment_status`';
-        $balance = $table . '`balance`';
-        $state = $table . '`state`';
+        $terms = self::terms(
+            $this->positions,
+            '`' . $queryBuilder->getTable() . '`.'
+        );
 
         $queryBuilder->whereGroup(function (QueryBuilder $queryBuilder) use (
-            $status,
-            $balance,
-            $state
+            $terms
         ): void {
-            foreach ($this->positions as $position) {
-                [$field, $operator, $value] = self::term(
-                    $position,
-                    $status,
-                    $balance,
-                    $state
-                );
-
-                // Every position but Canceled reads a live order only.
-                if ($position !== PaymentPosition::Canceled) {
-                    $field = new Raw(
-                        $state . ' != ? AND ' . $field->getValue(),
-                        [OrderState::Canceled->value, ...$field->getBindings()]
-                    );
-                }
-
-                $queryBuilder->where(
-                    new Raw('(' . $field->getValue(), $field->getBindings()),
-                    $operator,
-                    new Raw($value->getValue() . ')', $value->getBindings()),
-                    'OR'
-                );
+            foreach ($terms as [$field, $operator, $value]) {
+                $queryBuilder->where($field, $operator, $value, 'OR');
             }
         }, 'AND');
     }
 
     /**
+     * Each position once, as a bracketed `field operator value` term, to be
+     * OR'd together.
+     *
+     * @param list<PaymentPosition> $positions
+     * @param string $table The table's qualifier, `` `ecommerce_order`. `` or ''
+     * @return list<array{0: Raw, 1: string, 2: Raw}>
+     */
+    public static function terms(array $positions, string $table): array
+    {
+        $status = $table . '`payment_status`';
+        $balance = $table . '`balance`';
+        $state = $table . '`state`';
+        $terms = [];
+
+        foreach (array_unique($positions, SORT_REGULAR) as $position) {
+            [$field, $operator, $value] = self::term(
+                $position,
+                $status,
+                $balance,
+                $state
+            );
+
+            // Every position but Canceled reads a live order only.
+            if ($position !== PaymentPosition::Canceled) {
+                $field = new Raw($state . ' != ? AND ' . $field->getValue(), [
+                    OrderState::Canceled->value,
+                    ...$field->getBindings(),
+                ]);
+            }
+
+            $terms[] = [
+                new Raw('(' . $field->getValue(), $field->getBindings()),
+                $operator,
+                new Raw($value->getValue() . ')', $value->getBindings()),
+            ];
+        }
+
+        return $terms;
+    }
+
+    /**
      * One position as a `field operator value` condition, unbracketed;
-     * {@see apply()} adds the brackets, and the live-order test before it.
+     * {@see terms()} adds the brackets, and the live-order test before it.
      *
      * @param PaymentPosition $position
      * @param string $status The qualified status column
@@ -98,7 +117,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
         $paid = PaymentStatus::Paid->value;
 
         return match ($position) {
-            // Brackets of its own: the live-order test apply() ANDs in front
+            // Brackets of its own: the live-order test terms() ANDs in front
             // would otherwise bind to the IS NULL alone.
             PaymentPosition::Open => [
                 new Raw('(' . $status . ' IS NULL OR ' . $status),
@@ -117,9 +136,7 @@ final class PaymentPositionCriteria implements CriteriaInterface
                 ),
             ],
             PaymentPosition::Paid => [
-                new Raw($status . ' = ? AND COALESCE(' . $balance . ', 0)', [
-                    $paid,
-                ]),
+                new Raw($status . ' = ? AND ' . $balance, [$paid]),
                 '=',
                 self::value(0),
             ],

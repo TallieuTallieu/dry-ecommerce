@@ -411,10 +411,12 @@ package records it and moves nothing.
 `shortfall` `NULL` means claimed but not settled — a redemption interrupted
 between steps 1 and 3.
 
-**The package never starts a transaction.** A project runs `place()` and a €0
-payment inside its own, and dry's `Connection::start_transaction()` is a bare
-`START TRANSACTION`, which would commit the project's. Each step is one
-statement that is safe on its own.
+**The package starts a transaction only in
+[`OrderLock::run()`](orders.md#locking-an-order).** A project runs `place()`
+and a €0 payment inside its own, and dry's `Connection::start_transaction()`
+is a bare `START TRANSACTION`, which would commit the project's. `run()`
+throws inside a transaction (MySQL won't change the isolation level there), so
+never call it inside your own; lock with `OrderRepository::lock()` there. Each step here is one statement that is safe on its own.
 
 ## Writing your own coupon
 

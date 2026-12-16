@@ -50,6 +50,28 @@ use Tnt\Ecommerce\Tax\TaxPolicy;
  */
 class Cart implements CartInterface, TotalingInterface
 {
+    /**
+     * What {@see place()} freezes onto every order, and so the only columns
+     * it writes besides the customer's: a project's own columns, and what a
+     * webhook wrote meanwhile, stay as the row holds them.
+     */
+    private const PLACED_COLUMNS = [
+        'total',
+        'subtotal',
+        'reduction',
+        'fulfillment_reduction',
+        'fulfillment_cost',
+        'tax',
+        'prices',
+        'fulfillment_method',
+        'fulfillment_attributes',
+        'state',
+        'payment_id',
+        'payment_status',
+        'balance',
+        'discount',
+    ];
+
     private ShopInterface $shop;
 
     private CartStorageInterface $storage;
@@ -543,7 +565,9 @@ class Cart implements CartInterface, TotalingInterface
      * sets the state placed, links the cart to the order, dispatches
      * {@see Created}, calls pay() and records its outcome in the payment
      * ledger. Never redirects: the {@see Placement} says where the visitor
-     * goes, so the caller can commit first. See docs/orders.md and
+     * goes, so the caller can commit first. It writes only the columns it
+     * freezes: save a project's own columns before, and save what $callback
+     * or a Created listener sets yourself. See docs/orders.md and
      * docs/payment.md.
      *
      * @param Order $order
@@ -620,7 +644,13 @@ class Cart implements CartInterface, TotalingInterface
         $order->payment_id = null;
         $order->payment_status = $this->ledger->derive($order)->value;
 
+        // Set here so a new row never inserts a NULL balance; the ledger
+        // rewrites it when the money moves.
+        $order->balance = $order->balanceFromEntries();
+
         $order->discount = $this->getDiscount();
+
+        $columns = self::PLACED_COLUMNS;
 
         if ($customer !== null) {
             // The foreign key answers "whose account"; freezeCustomer() takes
@@ -629,15 +659,21 @@ class Cart implements CartInterface, TotalingInterface
             // draft wrote them — a guest draft already carries its identity.
             $order->customer = $customer;
             $order->freezeCustomer($customer);
+            $columns = [
+                ...$columns,
+                'customer',
+                ...Order::frozenIdentityColumns(),
+            ];
         }
 
-        $order->save();
+        // Inserts a new order whole.
+        $order->saveColumns(...$columns);
 
         // The reference is made once and kept: a re-placed order stays the
         // order the customer was quoted.
         if ((string) $order->order_id === '') {
             $order->order_id = $this->references->reference($order);
-            $order->save();
+            $order->saveColumns('order_id');
         }
 
         // Copy every cart line onto the order. Read the lines once: the

@@ -23,6 +23,7 @@ use Tnt\Ecommerce\Cart\CookieCartStorage;
 use Tnt\Ecommerce\Cart\SessionCartStorage;
 use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Clock\SystemClock;
+use Tnt\Ecommerce\Console\FillOrderBalancesCommand;
 use Tnt\Ecommerce\Console\FillOrderUuidsCommand;
 use Tnt\Ecommerce\Console\ReapDraftsCommand;
 use Tnt\Ecommerce\Contracts\AttributeStorageInterface;
@@ -38,6 +39,7 @@ use Tnt\Ecommerce\Contracts\UserResolverInterface;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Fulfillment\CartAttributeStorage;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\HttpRedirector;
 use Tnt\Ecommerce\Payment\NullPayment;
@@ -74,7 +76,9 @@ use Tnt\Ecommerce\Revisions\DropAddressNameColumns;
 use Tnt\Ecommerce\Revisions\MakeCustomerUserUnique;
 use Tnt\Ecommerce\Revisions\MakeDiscountCodeUnique;
 use Tnt\Ecommerce\Revisions\MakeOrderCustomerNullable;
+use Tnt\Ecommerce\Revisions\MakeOrderBalanceNotNull;
 use Tnt\Ecommerce\Revisions\MakeOrderPlacementColumnsNullable;
+use Tnt\Ecommerce\Revisions\MakeOrderStateDefaultDraft;
 use Tnt\Ecommerce\Shop\Shop;
 use Tnt\Ecommerce\Tax\PriceConvention;
 use Tnt\Ecommerce\Tax\TaxPolicy;
@@ -136,6 +140,8 @@ class EcommerceServiceProvider extends ServiceProvider
                 MakeDiscountCodeUnique::class,
                 AddFulfillmentReductionToOrderTable::class,
                 AddBalanceToOrderTable::class,
+                MakeOrderStateDefaultDraft::class,
+                MakeOrderBalanceNotNull::class,
             ]);
 
             /** @var MigrationManager $manager */
@@ -147,6 +153,7 @@ class EcommerceServiceProvider extends ServiceProvider
             $kernel = $app->get(KernelInterface::class);
             $kernel->registerCommand(ReapDraftsCommand::class);
             $kernel->registerCommand(FillOrderUuidsCommand::class);
+            $kernel->registerCommand(FillOrderBalancesCommand::class);
         }
     }
 
@@ -217,6 +224,10 @@ class EcommerceServiceProvider extends ServiceProvider
                 FillOrderUuidsCommand::class,
                 FillOrderUuidsCommand::class
             );
+            $app->set(
+                FillOrderBalancesCommand::class,
+                FillOrderBalancesCommand::class
+            );
         }
 
         $gateway = self::configuredClass(
@@ -242,6 +253,10 @@ class EcommerceServiceProvider extends ServiceProvider
 
         // The one writer of the payment ledger and of payment_status.
         $app->singleton(PaymentLedger::class, PaymentLedger::class);
+
+        // A singleton: run() counts its nesting, and a second instance
+        // would open a second transaction inside the first.
+        $app->singleton(OrderLock::class, OrderLock::class);
 
         // Who is signed in. The default answers "nobody" — correct for a shop
         // with no accounts.

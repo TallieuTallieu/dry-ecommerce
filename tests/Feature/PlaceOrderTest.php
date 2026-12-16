@@ -124,6 +124,93 @@ it('freezes the customer when the place-step is handed one', function (): void {
     expect($draft->getEmail())->toBe('an@example.be');
 });
 
+it(
+    'writes only the columns it freezes onto an existing order',
+    function (): void {
+        // A whole save() would write back every column as this request read it:
+        // a project's own column, or a status a webhook wrote meanwhile.
+        [$cart] = makeCheckoutCart();
+        $draft = draftInProgress();
+
+        $cart->add(new FakeBuyable('1', 2000));
+        $cart->place($draft);
+
+        expect($draft->saveCount)->toBe(1); // draftInProgress()'s insert
+        expect($draft->columnSaves)->toBe([
+            [
+                'total',
+                'subtotal',
+                'reduction',
+                'fulfillment_reduction',
+                'fulfillment_cost',
+                'tax',
+                'prices',
+                'fulfillment_method',
+                'fulfillment_attributes',
+                'state',
+                'payment_id',
+                'payment_status',
+                'balance',
+                'discount',
+                'updated',
+            ],
+            ['order_id', 'updated'],
+            ['payment_id', 'updated'],
+        ]);
+    }
+);
+
+it(
+    'writes the customer and its frozen copy when handed one',
+    function (): void {
+        [$cart] = makeCheckoutCart();
+        $draft = draftInProgress();
+
+        $cart->add(new FakeBuyable('1', 2000));
+        $cart->place($draft, new UnsavedCustomer());
+
+        $written = $draft->columnSaves[0];
+
+        expect($written)->toContain('customer');
+        expect($written)->toContain('first_name', 'email', 'vat');
+        expect($written)->toContain('billing_street', 'shipping_country');
+
+        foreach (
+            Tnt\Ecommerce\Model\Order::frozenIdentityColumns()
+            as $column
+        ) {
+            expect($written)->toContain($column);
+        }
+    }
+);
+
+it(
+    'leaves what the callback or a Created listener sets to the project',
+    function (): void {
+        // The upgrade note: a column set after the freeze is not saved by
+        // the package any more — the project saves it itself.
+        [$cart] = makeCheckoutCart();
+        $draft = draftInProgress();
+
+        Oak\Dispatcher\Facade\Dispatcher::addListener(
+            Created::class,
+            function () use ($draft): void {
+                $draft->vat = 'BE0123456789';
+            }
+        );
+
+        $cart->add(new FakeBuyable('1', 2000));
+        $cart->place($draft, null, function () use ($draft): void {
+            $draft->company = 'Late Ltd';
+        });
+
+        foreach ($draft->columnSaves as $written) {
+            expect($written)->not->toContain('company');
+            expect($written)->not->toContain('vat');
+        }
+    }
+);
+
 it('links the cart to the order it became', function (): void {
     [$cart, $storage] = makeCheckoutCart();
     $draft = draftInProgress();
