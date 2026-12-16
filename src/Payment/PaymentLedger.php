@@ -54,6 +54,8 @@ class PaymentLedger
         string $provider,
         PaymentOutcome $outcome
     ): void {
+        $order->forgetPaymentEntries();
+
         $paymentId = match (true) {
             $outcome instanceof PaymentRedirect => $outcome->paymentId,
             $outcome instanceof PaymentSettled => $outcome->report->paymentId,
@@ -87,7 +89,7 @@ class PaymentLedger
         );
 
         $order->payment_id = $paymentId;
-        $order->save();
+        $order->saveColumns('payment_id');
 
         if ($outcome instanceof PaymentSettled) {
             $this->apply($order, $provider, $outcome->report);
@@ -123,6 +125,8 @@ class PaymentLedger
         string $provider,
         PaymentReport $report
     ): void {
+        $order->forgetPaymentEntries();
+
         /** @var array<string, true> $written provider|kind|reference */
         $written = [];
 
@@ -248,6 +252,8 @@ class PaymentLedger
         string $provider,
         string $reference
     ): void {
+        $order->forgetPaymentEntries();
+
         $movement = new Movement(EntryKind::Credited, $reference, $amount);
 
         foreach ($order->getPaymentEntries() as $entry) {
@@ -295,6 +301,8 @@ class PaymentLedger
      */
     public function cancel(Order $order): void
     {
+        $order->forgetPaymentEntries();
+
         if ($order->getState() === OrderState::Draft) {
             throw NotPlaced::order($order);
         }
@@ -338,6 +346,7 @@ class PaymentLedger
      */
     public function recompute(Order $order): void
     {
+        $order->forgetPaymentEntries();
         $this->rebalance($order);
         $this->settle($order, $this->derive($order));
     }
@@ -354,6 +363,7 @@ class PaymentLedger
      */
     public function rebalance(Order $order): void
     {
+        $order->forgetPaymentEntries();
         $balance = $order->balanceFromEntries();
 
         $this->writeBalance($order, $balance);
@@ -556,7 +566,8 @@ class PaymentLedger
 
     /**
      * Write the state canceled and the balance together, only while the row
-     * is neither canceled nor a draft — the same compare-and-set as
+     * is placed — neither canceled nor a draft, '' being a draft too; a
+     * project's own word counts as placed — the same compare-and-set as
      * {@see moveStatus()}, so of two requests canceling the same order only
      * one cancels it. Columns alone rather than save(), for the reason
      * {@see writeBalance()} gives. A test seam like {@see write()}.
@@ -571,12 +582,13 @@ class PaymentLedger
             'UPDATE `' .
                 Order::get_full_table_name() .
                 '` SET state = ?, balance = ? WHERE id = ?' .
-                " AND COALESCE(state, '') NOT IN (?, ?)",
+                ' AND state NOT IN (?, ?, ?)',
             OrderState::Canceled->value,
             $balance,
             (int) $order->id,
-            OrderState::Canceled->value,
-            OrderState::Draft->value
+            '',
+            OrderState::Draft->value,
+            OrderState::Canceled->value
         ) === 1;
     }
 

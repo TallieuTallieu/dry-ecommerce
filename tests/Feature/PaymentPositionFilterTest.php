@@ -123,7 +123,7 @@ it('tests what withPaymentPosition() lists, position by position', function (
 
     // dry-dbi spaces its group's brackets; the terms inside are the same.
     expect($query)->toContain(' ( ' . substr($sql, 1, -1) . ' ) ');
-    expect($parameters)->toBe(['draft', ...$test]);
+    expect($parameters)->toBe(['', 'draft', ...$test]);
 })->with([
     ...array_map(
         static fn(PaymentPosition $position): array => [$position],
@@ -180,7 +180,7 @@ it('counts the options by the position each row reads as', function (): void {
             " WHEN {$t}`state` = ? THEN ?" .
             " WHEN ({$t}`payment_status` IS NULL OR {$t}`payment_status`" .
             ' NOT IN (?, ?, ?, ?, ?, ?)) THEN ?' .
-            " WHEN {$t}`payment_status` = ? AND COALESCE({$t}`balance`, 0) = ? THEN ?" .
+            " WHEN {$t}`payment_status` = ? AND {$t}`balance` = ? THEN ?" .
             " WHEN {$t}`payment_status` = ? AND {$t}`balance` > ? THEN ?" .
             " WHEN {$t}`payment_status` = ? AND {$t}`balance` < ? THEN ?" .
             " WHEN {$t}`payment_status` = ? THEN ?" .

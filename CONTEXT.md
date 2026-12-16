@@ -44,7 +44,9 @@ _Avoid_: Owing (the balance filter for any order above zero)
 
 **To give back**:
 The payment position of a paid order whose balance is below zero: the total
-came down after payment, and nothing was refunded or credited for it yet.
+came down after payment, and nothing was refunded or credited for it yet. As
+an amount it also counts a canceled order's money: its balance below zero,
+though its position reads canceled.
 _Avoid_: To refund
 
 **Canceled order**:

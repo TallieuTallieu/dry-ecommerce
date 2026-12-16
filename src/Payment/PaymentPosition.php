@@ -7,6 +7,7 @@ namespace Tnt\Ecommerce\Payment;
 use dry\admin\component\EnumView;
 use dry\i18n\Translator;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\Repository\PaymentPositionCriteria;
 
 /**
  * Where an order's money stands for staff: canceled by the shop, whatever its
@@ -48,8 +49,7 @@ enum PaymentPosition: string
      * canceled order whatever both say. The state is required: a caller that
      * left it out would read a canceled order as paid. An order answers
      * {@see \Tnt\Ecommerce\Model\Order::getPaymentPosition()} itself. A paid
-     * order whose balance the ledger never wrote (`null`) counts as paid, as
-     * the repository's filter counts it.
+     * order with no balance (`null`) counts as paid.
      *
      * @param PaymentStatus $status
      * @param int|null $balance
@@ -79,6 +79,49 @@ enum PaymentPosition: string
             PaymentStatus::Expired
                 => self::NotPaid,
         };
+    }
+
+    /**
+     * Orders in any of these positions as a WHERE test, `[sql, ...params]`
+     * like dry's `sql_test`: what an {@see \Tnt\Ecommerce\Order\OrderStats} scope takes, or any
+     * query of the shop's own. The same terms as
+     * {@see \Tnt\Ecommerce\Repository\OrderRepository::withPaymentPosition()}.
+     * No positions matches nothing.
+     *
+     * @param list<self> $positions
+     * @param string|null $table The order table's name or alias, to qualify
+     *                           the columns with
+     * @return array<int, string|int>
+     */
+    public static function sqlTest(
+        array $positions,
+        ?string $table = null
+    ): array {
+        $terms = PaymentPositionCriteria::terms(
+            $positions,
+            $table === null ? '' : '`' . $table . '`.'
+        );
+
+        if ($terms === []) {
+            return ['FALSE'];
+        }
+
+        $tests = [];
+        $parameters = [];
+
+        foreach ($terms as [$field, $operator, $value]) {
+            $tests[] =
+                $field->getValue() . ' ' . $operator . ' ' . $value->getValue();
+            $parameters = [
+                ...$parameters,
+                ...$field->getBindings(),
+                ...$value->getBindings(),
+            ];
+        }
+
+        // The terms bind only the enums' values and 0.
+        /** @var array<int, string|int> $parameters */
+        return ['(' . implode(' OR ', $tests) . ')', ...$parameters];
     }
 
     /**

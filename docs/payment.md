@@ -137,6 +137,16 @@ $order->getBalance(); // total − net, stored; see below
 $order->getOutstanding(); // max(0, balance)
 ```
 
+The order reads its entries once and remembers them, so `getNet()` and its
+siblings, `hasCapture()` and `PaymentLedger::derive()` cost one query
+between them. Every `PaymentLedger` entry point (`start()`, `apply()`,
+`credit()`, `cancel()`, `recompute()`, `rebalance()`) first calls
+`$order->forgetPaymentEntries()`, so rows another request wrote, such as a
+webhook's, still count. Outside the
+ledger the memo can be stale: a second instance of the same row in the same
+request does not see the first one's writes. Call `forgetPaymentEntries()`
+to read the table again.
+
 To read the ledger in the admin, see [Admin](admin.md). It is off until the
 project turns it on.
 
@@ -146,11 +156,11 @@ project turns it on.
 kept, in signed cents. A [canceled order](#a-canceled-order) owes nothing,
 so its balance is 0 less the money it kept:
 
-| Order    | Balance        |
-| -------- | -------------- |
-| placed   | `total − net`  |
-| canceled | `0 − net`      |
-| draft    | `NULL` (below) |
+| Order    | Balance       |
+| -------- | ------------- |
+| placed   | `total − net` |
+| canceled | `0 − net`     |
+| draft    | `0`           |
 
 | Balance | Means                                                                                 |
 | ------- | ------------------------------------------------------------------------------------- |
@@ -172,7 +182,9 @@ Neither filter says anything about the status: add
 `withPaymentStatus(PaymentStatus::Paid)` for paid orders whose total rose
 since, leave it off and a pending order owes its whole total too.
 
-**`PaymentLedger` writes it.** Every write path ends in `recompute()`, which
+**`Cart::place()` writes it first, then `PaymentLedger`.** Placement sets
+it next to the payment status, so a new order never holds an empty balance.
+Every ledger write path ends in `recompute()`, which
 writes the balance before it derives the status; so does a refusal that
 leaves no attempt. It is written on its own (`UPDATE … SET balance`), never
 through `save()`, so a webhook's copy of the order cannot put back what staff
@@ -184,7 +196,7 @@ changes the total without any:
 
 ```php
 $order->total = $newTotal; // the project's own re-totalling
-$order->save();
+$order->saveColumns('total');
 
 $ledger->rebalance($order); // writes balance only
 ```
@@ -196,12 +208,46 @@ whether that is a problem is the shop's call, not the status's. The next
 refunds rather than the balance, money short of a raised total never reads as
 refunded.
 
-`getBalance()` reads the column, and computes it from the entries
-(`balanceFromEntries()`: `total − net`, or `0 − net` once canceled) while it
-is still `NULL`: a draft, or an order the ledger has not touched.
-`rebalance()` writes that same figure.
-The filters skip `NULL` rows. The revision that adds the column fills it for
-every existing order from its entries.
+`getBalance()` reads the column alone, so a label never disagrees with a
+filter. `balanceFromEntries()` works the figure out from the entries
+(`total − net`, or `0 − net` once canceled); it is what placement and
+`rebalance()` write. The column is `NOT NULL DEFAULT 0`: the revision that
+added it filled it for every existing order from its entries. A project
+whose rows still hold `NULL` fills them **before** migrating, as the ledger
+would, with:
+
+```bash
+php oak ecommerce:fill-order-balances   # Wrote the balance of 744 orders.
+php oak migration migrate
+```
+
+The revision that makes the column `NOT NULL` refuses a table still holding
+`NULL`. The command reaches only rows without a balance, so it is safe to run
+again.
+
+## Writing an order
+
+`$order->saveColumns('total', 'tax')` writes only the columns named, and
+`updated`, as the order holds them: one `UPDATE … SET total = ?, tax = ?,
+updated = ? WHERE id = ?`. A whole `save()` writes back every column as this
+request read it, so a payment status a webhook wrote, or a staff edit,
+committed meanwhile would be undone. Use `saveColumns()` for any write to a
+placed order.
+
+- A relation goes in as its id, as `save()` writes it.
+- A name that is not a plain column (`/^[a-z0-9_]+$/i`), or `id`, throws
+  `InvalidArgumentException`.
+- An order never saved has no row to update: it is inserted whole, through
+  `save()`.
+
+The package writes this way itself: `Cart::place()` saves only the columns it
+freezes (a new order is inserted whole), and `PaymentLedger::start()` only
+`payment_id`.
+
+> [!important] Upgrading
+> Save a project's own columns **before** `place()`. A column set in
+> `place()`'s callback or in a `Created` listener is no longer saved by the
+> package: save it there with `saveColumns()`.
 
 ## Where the money stands
 
@@ -215,7 +261,14 @@ use Tnt\Ecommerce\Payment\PaymentPosition;
 
 $order->getPaymentPosition(); // PaymentPosition::BalanceDue, say
 $order->getPaymentPosition()->label(); // 'Balance due'
+$order->getBalanceDue(); // 2000: the balance, in this position only
+$order->getToGiveBack(); // 0
 ```
+
+`getBalanceDue()` and `getToGiveBack()` give the position's amount in
+positive cents, and 0 in any other position, so the figure and the label
+never disagree. `getToGiveBack()` also counts a canceled order's money: its
+balance below zero. A canceled order's balance due is 0.
 
 | State    | Status                          | Balance | Position           |
 | -------- | ------------------------------- | ------- | ------------------ |
@@ -235,8 +288,7 @@ position Not paid. Only the order state `canceled` reads "Canceled by shop".
 Only a paid order reads the balance. A refund on an unchanged total raises
 it, so a partially refunded order would read as owing when nothing is; the
 shop that lowers the total before every give-back can read the balance
-itself. A paid order whose balance the ledger never wrote (`NULL`) counts as
-Paid.
+itself.
 
 The position reads the stored balance, as
 [`withPaymentPosition()`](orders.md#filtering-by-payment-position) does, so a
@@ -287,6 +339,7 @@ is 0 − net. The money kept is what the shop gives back.
 
 ```php
 $ledger->cancel($order); // balance −net, position Canceled
+$order->getToGiveBack(); // net
 $ledger->credit($order, 10000, 'coupon', $code); // balance 0
 ```
 
@@ -381,8 +434,10 @@ $entry->getCardLabel();
 - **`null` means not known.** A gateway that reports no method, and every
   order captured before the columns existed. There is no backfill.
 
-The method is the provider's own vocabulary, unchecked. How it reads to a
-person ("Bancontact", "Kredietkaart") is the project's business.
+The method is the provider's own vocabulary, unchecked. The admin's
+[Ledger](admin.md#the-ledger) shows it as stored: the provider's code, not
+capitalised, and the card's brand after a middle dot (`·`) when there is one
+(`pointofsale · Mastercard`).
 
 ## Deriving the status
 
