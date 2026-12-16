@@ -398,8 +398,10 @@ $entry->getCardLabel();
 - **`null` means not known.** A gateway that reports no method, and every
   order captured before the columns existed. There is no backfill.
 
-The method is the provider's own vocabulary, unchecked. How it reads to a
-person ("Bancontact", "Kredietkaart") is the project's business.
+The method is the provider's own vocabulary, unchecked. The admin's
+[Ledger](admin.md#the-ledger) shows it as stored: the provider's code, not
+capitalised, and the card's brand after a middle dot (`·`) when there is one
+(`pointofsale · Mastercard`).
 
 ## Deriving the status
 

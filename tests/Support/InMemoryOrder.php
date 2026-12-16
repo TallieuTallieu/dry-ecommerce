@@ -72,6 +72,12 @@ final class InMemoryOrder extends Order
     public bool $deleted = false;
 
     /**
+     * `fulfilled_at` as the table holds it — what markFulfilled()'s
+     * compare-and-set tests, apart from this copy's own column.
+     */
+    public ?int $fulfilledRow = null;
+
+    /**
      * Stands in for the auto-increment, so that `order_id` has an id to build
      * on and comes out the same on every run.
      *
@@ -132,6 +138,23 @@ final class InMemoryOrder extends Order
     {
         $this->clearCount++;
         $this->lines = [];
+    }
+
+    /**
+     * The compare-and-set against {@see $fulfilledRow}.
+     *
+     * @param int $at
+     * @return bool
+     */
+    protected function writeFulfilled(int $at): bool
+    {
+        if ($this->fulfilledRow !== null) {
+            return false;
+        }
+
+        $this->fulfilledRow = $at;
+
+        return true;
     }
 
     /**
