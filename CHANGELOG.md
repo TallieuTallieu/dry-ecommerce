@@ -5,6 +5,13 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.24.0 - 2026-12-16
+
+### Features
+
+- **ecommerce:** Add order getters, balance due and to give back, and remember payment entries
+- **ecommerce:** Lock an order row, inside the caller's transaction or the package's own
+
 ## 3.23.0 - 2026-12-14
 
 ### Features
