@@ -5,6 +5,13 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.28.0 - 2026-12-16
+
+### Features
+
+- **ecommerce:** Translate payment labels, add Money::format, Shop::ledger and Cart::inMemory
+- **ecommerce:** Add a clock and shop timezone, place without a redirect, and cart storage seams
+
 ## 3.27.0 - 2026-12-16
 
 ### Features
