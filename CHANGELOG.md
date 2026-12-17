@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.31.0 - 2026-12-17
+
+### Features
+
+- **ecommerce:** Show the ledger as one line per payment
+
 ## 3.30.0 - 2026-12-17
 
 ### Features
