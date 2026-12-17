@@ -117,7 +117,10 @@ line 3000 at 6%, delivery 1000, delivery_tax_rate 21, fixed coupon 2000
 ```
 
 The order freezes delivery's share as `fulfillment_reduction`, so a breakdown
-of the order later can tell it apart from the lines'. With no line opted out
+of the order later can tell it apart from the lines', and each line's share as
+its own `reduction` (`OrderItem::getReduction()`): a breakdown reads the split
+the cart taxed with rather than working it out again. See
+[Order lines](orders.md#order-lines). With no line opted out
 and a coupon that does not reach delivery, the split is exactly what it was
 before delivery could be reached.
 
@@ -130,7 +133,15 @@ rule](money.md#the-rounding-rule).
 Set `ecommerce.delivery_tax_rate` to a percentage and the fulfillment cost is
 taxed at it. Leave it unset and it is `0`, so delivery costs no tax. Anything
 that is not a number — a string, a stray `true` — reads as `0` too, rather than
-being coerced into a rate nobody chose.
+being coerced into a rate nobody chose. `TaxPolicy::deliveryRate()` states it.
+
+Each order records the rate its delivery was taxed at, in
+`ecommerce_order.delivery_vat_percentage`, the way a line keeps its own: a
+rate configured later does not restate an old invoice.
+`Order::getDeliveryVatPercentage()` reads it back as a number (`21.0`); it is
+`null` on a draft, and on an order placed before the column existed until
+[`ecommerce:fill-order-line-figures`](orders.md#lines-placed-before-the-figures-were-frozen)
+runs.
 
 > [!warning] One rate for the whole shop
 > Belgian VAT treats delivery as ancillary to what is being delivered, so a

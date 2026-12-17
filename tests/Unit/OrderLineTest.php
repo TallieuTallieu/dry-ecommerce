@@ -190,3 +190,40 @@ it('reads the stored rate back as a number', function (): void {
 
     expect($line->getVatPercentage())->toBeNull();
 });
+
+it('freezes the buyable\'s title onto the line', function (): void {
+    $order = new InMemoryLineOrder();
+
+    $order->add(
+        new InMemoryCartItem('1', new FakeBuyable('1', 1000, 'Kaasschotel'), 1)
+    );
+    $order->add(
+        new InMemoryCartItem(
+            '2',
+            new FakeBuyable('2', 1000, str_repeat('é', 300)),
+            1
+        )
+    );
+
+    expect($order->writtenLines[0]->getTitle())->toBe('Kaasschotel');
+
+    // Cut to the column, never a failed placement.
+    expect($order->writtenLines[1]->getTitle())->toBe(str_repeat('é', 255));
+});
+
+it('reads the frozen share and title back, NULL before', function (): void {
+    // MySQL hands a BIGINT back as a string; NULL is every line placed
+    // before the columns existed.
+    $line = new InMemoryOrderItem();
+    $line->reduction = '125';
+    $line->title = 'Kaasschotel';
+
+    expect($line->getReduction())->toBe(125);
+    expect($line->getTitle())->toBe('Kaasschotel');
+
+    $line->reduction = null;
+    $line->title = null;
+
+    expect($line->getReduction())->toBeNull();
+    expect($line->getTitle())->toBeNull();
+});

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Discount;
 
 use Closure;
+use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartInterface;
 use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Contracts\DiscountableByCouponInterface;
@@ -58,20 +59,35 @@ final class Reach
         $weights = [];
 
         foreach ($totaling->items() as $index => $item) {
-            $buyable = $item->getBuyable();
-            $takes = match (true) {
-                $coupon !== null &&
-                    $buyable instanceof DiscountableByCouponInterface
-                    => $buyable->takesDiscountFrom($coupon),
-                $buyable instanceof DiscountableInterface
-                    => $buyable->takesDiscount(),
-                default => true,
-            };
-
-            $weights[$index] = $takes ? max(0, $item->getPrice()) : 0;
+            $weights[$index] = self::takesDiscount($item->getBuyable(), $coupon)
+                ? max(0, $item->getPrice())
+                : 0;
         }
 
         return new self($weights, null, $totaling->getFulfillmentCost(...));
+    }
+
+    /**
+     * Whether a buyable takes a share of a reduction: what it answers for the
+     * coupon ({@see DiscountableByCouponInterface}), else in general
+     * ({@see DiscountableInterface}), else yes.
+     *
+     * @param BuyableInterface $buyable
+     * @param CouponInterface|null $coupon The coupon asking.
+     * @return bool
+     */
+    public static function takesDiscount(
+        BuyableInterface $buyable,
+        ?CouponInterface $coupon = null
+    ): bool {
+        return match (true) {
+            $coupon !== null &&
+                $buyable instanceof DiscountableByCouponInterface
+                => $buyable->takesDiscountFrom($coupon),
+            $buyable instanceof DiscountableInterface
+                => $buyable->takesDiscount(),
+            default => true,
+        };
     }
 
     /**

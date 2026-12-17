@@ -76,8 +76,12 @@ constructed with that package's `AuthenticationInterface`.
 The provider binds the cart, the shop, the attribute and cart storages, the
 payment gateway, the user resolver and the tax policy, and — in console context
 only — registers its migrator, the `ecommerce:reap-drafts` command
-([the reaper](orders.md#the-reaper)) and the `ecommerce:fill-order-uuids`
-command ([the uuid](orders.md#the-uuid)).
+([the reaper](orders.md#the-reaper)), and the one-off
+`ecommerce:fill-order-uuids` ([the uuid](orders.md#the-uuid)),
+`ecommerce:fill-order-balances` ([the balance](payment.md#the-balance)) and
+`ecommerce:fill-order-line-figures`
+([lines placed before the figures were frozen](orders.md#lines-placed-before-the-figures-were-frozen))
+commands.
 
 ## Configuration
 
@@ -147,7 +151,7 @@ provider binds its `FrozenClock` in the container instead.
 
 ## Migrations
 
-The provider registers a migrator named `ecommerce` with thirty-seven
+The provider registers a migrator named `ecommerce` with forty-one
 revisions: fourteen create the tables below, and the others alter existing
 tables (the frozen `fulfillment_attributes` column on
 `ecommerce_order`, the per-line `options` columns on both line tables, the
@@ -171,7 +175,12 @@ ledger, the order's [`uuid`](orders.md#the-uuid), added empty — run `ecommerce
 the uppercase, [unique discount codes](discounts.md#codes), the order's
 `fulfillment_reduction`, and its [`balance`](payment.md#the-balance), filled
 from the ledger; run `ecommerce:fill-order-balances` before migrating where it
-still holds `NULL`; and its [`canceled_at`](orders.md#canceling-an-order)). One of the fourteen creates `ecommerce_payment_entry`, the
+still holds `NULL`; its [`canceled_at`](orders.md#canceling-an-order); each
+order line's [share of the reduction and title](orders.md#order-lines), and
+the order's delivery rate and coupon percentage, added empty — run
+`ecommerce:fill-order-line-figures` after migrating — the basket's
+[voucher](discounts.md#vouchers) slot, and the
+[voucher](payment.md#vouchers) each ledger entry it paid is filed under). One of the fourteen creates `ecommerce_payment_entry`, the
 [payment ledger](payment.md#the-ledger); another `ecommerce_order_sequence`,
 the counter behind [yearly order numbers](orders.md#yearly-numbers), empty
 unless the shop opts in; the last two `ecommerce_coupon` and

@@ -29,6 +29,7 @@ use Tests\Support\CapturingAddBoxToAddresses;
 use Tests\Support\CapturingAddCanceledAtToOrderTable;
 use Tests\Support\CapturingAddCartLifecycleColumns;
 use Tests\Support\CapturingAddCouponToPaymentEntry;
+use Tests\Support\CapturingAddDeliveryVatAndDiscountPercentageToOrderTable;
 use Tests\Support\CapturingAddFulfillmentAttributesToOrderTable;
 use Tests\Support\CapturingAddFulfillmentReductionToOrderTable;
 use Tests\Support\CapturingAddIndexesToEcommerceTables;
@@ -38,6 +39,7 @@ use Tests\Support\CapturingAddOrderLineIndexes;
 use Tests\Support\CapturingAddOrderStateColumn;
 use Tests\Support\CapturingAddParentToLineTables;
 use Tests\Support\CapturingAddPaymentMethodToPaymentEntry;
+use Tests\Support\CapturingAddReductionAndTitleToOrderItemTable;
 use Tests\Support\CapturingAddUuidToOrderTable;
 use Tests\Support\CapturingAddVariantToLineTables;
 use Tests\Support\CapturingAddVatPercentageToOrderItem;
@@ -1265,6 +1267,70 @@ it(
         expect($revision->statements)->toHaveCount(1);
         expect($revision->statements[0])->toContain(
             'DROP COLUMN `canceled_at`'
+        );
+    }
+);
+
+it(
+    'gives each order line its share of the reduction and its title',
+    function (): void {
+        $revision = new CapturingAddReductionAndTitleToOrderItemTable(
+            new QueryBuilder()
+        );
+        $revision->up();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_order_item`'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD `reduction` BIGINT(20) NULL'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD `title` VARCHAR(255) NULL'
+        );
+
+        $revision = new CapturingAddReductionAndTitleToOrderItemTable(
+            new QueryBuilder()
+        );
+        $revision->down();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain('DROP COLUMN `reduction`');
+        expect($revision->statements[0])->toContain('DROP COLUMN `title`');
+    }
+);
+
+it(
+    'gives the order its delivery rate and its coupon\'s percentage',
+    function (): void {
+        $revision = new CapturingAddDeliveryVatAndDiscountPercentageToOrderTable(
+            new QueryBuilder()
+        );
+        $revision->up();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_order`'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD `delivery_vat_percentage` DECIMAL(7,4) NULL'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD `discount_percentage` DECIMAL(5,2) NULL'
+        );
+
+        $revision = new CapturingAddDeliveryVatAndDiscountPercentageToOrderTable(
+            new QueryBuilder()
+        );
+        $revision->down();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'DROP COLUMN `delivery_vat_percentage`'
+        );
+        expect($revision->statements[0])->toContain(
+            'DROP COLUMN `discount_percentage`'
         );
     }
 );

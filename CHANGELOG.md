@@ -5,6 +5,16 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.36.0 - 2026-12-17
+
+### Features
+
+- **ecommerce:** Freeze each line's discount share and title, delivery's VAT rate and a coupon's percentage when placing
+
+### Fixes
+
+- **ecommerce:** Let the uuid fill command find its orders on MySQL
+
 ## 3.35.0 - 2026-12-17
 
 ### Features
