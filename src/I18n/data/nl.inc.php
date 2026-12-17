@@ -83,7 +83,7 @@ return [
     'ecommerce_ledger_column_provider' => 'Provider',
 
     // A payment's outcome on the ledger: the status it was reported last
-    // (by PaymentStatus), else received or open.
+    // (by PaymentStatus), else received, credited or open.
     'ecommerce_payment_outcome_pending' => 'Wacht',
     'ecommerce_payment_outcome_paid' => 'Betaald',
     'ecommerce_payment_outcome_failed' => 'Mislukt',
@@ -92,6 +92,7 @@ return [
     'ecommerce_payment_outcome_refunded' => 'Terugbetaald',
     'ecommerce_payment_outcome_partially_refunded' => 'Deels terugbetaald',
     'ecommerce_payment_outcome_received' => 'Ontvangen',
+    'ecommerce_payment_outcome_credited' => 'Gecrediteerd',
     'ecommerce_payment_outcome_open' => 'Open',
 
     // A ledger entry as a step of a payment's timeline, by EntryKind; a

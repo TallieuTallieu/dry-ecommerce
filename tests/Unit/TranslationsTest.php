@@ -131,6 +131,7 @@ it('words every status, position, entry kind and ledger outcome', function (
                 PaymentStatus::cases()
             ),
             'received',
+            'credited',
             'open',
         ]
         as $outcome

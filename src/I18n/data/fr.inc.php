@@ -81,7 +81,7 @@ return [
     'ecommerce_ledger_column_provider' => 'Prestataire',
 
     // A payment's outcome on the ledger: the status it was reported last
-    // (by PaymentStatus), else received or open.
+    // (by PaymentStatus), else received, credited or open.
     'ecommerce_payment_outcome_pending' => 'En attente',
     'ecommerce_payment_outcome_paid' => 'Payé',
     'ecommerce_payment_outcome_failed' => 'Échoué',
@@ -90,6 +90,7 @@ return [
     'ecommerce_payment_outcome_refunded' => 'Remboursé',
     'ecommerce_payment_outcome_partially_refunded' => 'Partiellement remboursé',
     'ecommerce_payment_outcome_received' => 'Reçu',
+    'ecommerce_payment_outcome_credited' => 'Crédité',
     'ecommerce_payment_outcome_open' => 'Ouvert',
 
     // A ledger entry as a step of a payment's timeline, by EntryKind; a

@@ -118,7 +118,7 @@ it(
 );
 
 it(
-    'reads a money entry as a sentence, signed the way the money went',
+    'keeps the deprecated entry() reading a money entry as a sentence, signed the way the money went',
     function (): void {
         expect(
             LedgerManager::entry(
@@ -171,51 +171,56 @@ it(
     }
 );
 
-it('reads the entries around the money', function (): void {
-    expect(LedgerManager::entry(ledgerEntry(EntryKind::AttemptStarted)))->toBe(
-        'Attempt started'
-    );
+it(
+    'keeps the deprecated entry() reading the entries around the money',
+    function (): void {
+        expect(
+            LedgerManager::entry(ledgerEntry(EntryKind::AttemptStarted))
+        )->toBe('Attempt started');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => 'paid'])
-        )
-    )->toBe('Mollie reported: Paid');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, ['status' => 'paid'])
+            )
+        )->toBe('Mollie reported: Paid');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, [
-                'status' => 'partially_refunded',
-            ])
-        )
-    )->toBe('Mollie reported: Partially refunded');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, [
+                    'status' => 'partially_refunded',
+                ])
+            )
+        )->toBe('Mollie reported: Partially refunded');
 
-    // The payment's own word, not the shop canceling the order.
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => 'canceled'])
-        )
-    )->toBe('Mollie reported: Payment canceled');
+        // The payment's own word, not the shop canceling the order.
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, ['status' => 'canceled'])
+            )
+        )->toBe('Mollie reported: Payment canceled');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => 'authorized'])
-        )
-    )->toBe('Mollie reported: authorized');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, [
+                    'status' => 'authorized',
+                ])
+            )
+        )->toBe('Mollie reported: authorized');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => null])
-        )
-    )->toBe('Mollie reported');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, ['status' => null])
+            )
+        )->toBe('Mollie reported');
 
-    expect(LedgerManager::entry(ledgerEntry(EntryKind::UnknownPayment)))->toBe(
-        'Unknown payment id'
-    );
-});
+        expect(
+            LedgerManager::entry(ledgerEntry(EntryKind::UnknownPayment))
+        )->toBe('Unknown payment id');
+    }
+);
 
 it(
-    'has words for every kind, an amount for every one that moves money',
+    'keeps the deprecated entry() wording every kind, an amount for every one that moves money',
     function (): void {
         foreach (EntryKind::cases() as $kind) {
             $sentence = LedgerManager::entry(
@@ -231,7 +236,7 @@ it(
 );
 
 it(
-    'mutes the attempt and the reported statuses, never money',
+    'keeps the deprecated quiet() true for an attempt\'s start and a reported status only',
     function (): void {
         foreach (EntryKind::cases() as $kind) {
             expect(LedgerManager::quiet(ledgerEntry($kind)))->toBe(
@@ -245,25 +250,28 @@ it(
     }
 );
 
-it('shows a reference only when it is not the payment id', function (): void {
-    expect(
-        LedgerManager::reference(
-            ledgerEntry(EntryKind::Captured, ['reference' => 'tr_1'])
-        )
-    )->toBeNull();
+it(
+    'keeps the deprecated reference() null where it is the payment id',
+    function (): void {
+        expect(
+            LedgerManager::reference(
+                ledgerEntry(EntryKind::Captured, ['reference' => 'tr_1'])
+            )
+        )->toBeNull();
 
-    expect(
-        LedgerManager::reference(
-            ledgerEntry(EntryKind::AttemptStarted, ['reference' => null])
-        )
-    )->toBeNull();
+        expect(
+            LedgerManager::reference(
+                ledgerEntry(EntryKind::AttemptStarted, ['reference' => null])
+            )
+        )->toBeNull();
 
-    expect(
-        LedgerManager::reference(
-            ledgerEntry(EntryKind::Refunded, ['reference' => 're_1'])
-        )
-    )->toBe('re_1');
-});
+        expect(
+            LedgerManager::reference(
+                ledgerEntry(EntryKind::Refunded, ['reference' => 're_1'])
+            )
+        )->toBe('re_1');
+    }
+);
 
 it(
     'links no provider to a dashboard until one is registered',
@@ -296,7 +304,7 @@ it('treats a link that answers nothing as none', function (): void {
 });
 
 it(
-    'links a payment to its dashboard once, on its first entry',
+    'keeps the deprecated dashboard() linking an attempt\'s start or an unknown id only',
     function (): void {
         PaymentDashboard::register(
             'mollie',
@@ -375,7 +383,7 @@ it(
     }
 );
 
-it('words its rows in the request\'s language', function (): void {
+it('words entries and methods in the request\'s language', function (): void {
     Response::$language = 'nl';
 
     expect(
@@ -864,6 +872,72 @@ it(
     }
 );
 
+it('calls an attempt the shop abandoned canceled', function (
+    PaymentEntry ...$reported
+): void {
+    $payment = ledgerPayment(
+        [],
+        ...[
+            ...$reported,
+            ledgerEntry(EntryKind::AttemptAbandoned, [
+                'created' => ledgerTime('08:45'),
+            ]),
+        ]
+    );
+
+    expect(ledgerRow($payment))->toMatchArray([
+        'status' => 'Canceled',
+        'status__style' => StringView::STYLE_LABEL_DISABLED,
+        'amount' => '—',
+    ]);
+})->with([
+    'without a status' => [],
+    'after a pending report' => [
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:38'),
+            'status' => 'pending',
+        ]),
+    ],
+]);
+
+it(
+    'reads an abandoned attempt that money came in on by the usual rule',
+    function (): void {
+        $abandoned = ledgerEntry(EntryKind::AttemptAbandoned, [
+            'created' => ledgerTime('08:45'),
+        ]);
+        $captured = ledgerEntry(EntryKind::Captured, [
+            'created' => ledgerTime('08:50'),
+            'amount' => 5000,
+        ]);
+
+        expect(
+            ledgerRow(ledgerPayment([], $abandoned, $captured))
+        )->toMatchArray([
+            'status' => 'Received',
+            'status__style' => StringView::STYLE_LABEL_SUCCESS,
+            'amount' => '€ 50,00',
+        ]);
+
+        expect(
+            ledgerRow(
+                ledgerPayment(
+                    [],
+                    $abandoned,
+                    $captured,
+                    ledgerEntry(EntryKind::StatusReported, [
+                        'created' => ledgerTime('08:51'),
+                        'status' => 'paid',
+                    ])
+                )
+            )
+        )->toMatchArray([
+            'status' => 'Paid',
+            'status__style' => StringView::STYLE_LABEL_SUCCESS,
+        ]);
+    }
+);
+
 it(
     'sums the money a payment kept: captured, less refunds and chargebacks, plus reversals',
     function (): void {
@@ -898,7 +972,7 @@ it(
     }
 );
 
-it('counts a credit as no money received', function (): void {
+it('calls a credit credited, with no money received', function (): void {
     $credit = ledgerPayment([
         'provider' => 'coupon',
         'payment_id' => 'credit_1',
@@ -908,6 +982,8 @@ it('counts a credit as no money received', function (): void {
 
     expect($credit->received())->toBe(0);
     expect(ledgerRow($credit))->toMatchArray([
+        'status' => 'Credited',
+        'status__style' => StringView::STYLE_LABEL_DEFAULT,
         'amount' => '—',
         'method__note' => '08:37 credited € 20,00',
     ]);

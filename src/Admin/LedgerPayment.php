@@ -162,14 +162,16 @@ final class LedgerPayment extends PaymentEntry
     }
 
     /**
-     * Whether money came in on it: a capture, of any amount.
+     * Whether it has an entry of the kind: a capture, of any amount, means
+     * money came in on it.
      *
+     * @param EntryKind $kind
      * @return bool
      */
-    public function hasCapture(): bool
+    public function has(EntryKind $kind): bool
     {
         foreach ($this->entries() as $entry) {
-            if ($entry->kind === EntryKind::Captured->value) {
+            if ($entry->kind === $kind->value) {
                 return true;
             }
         }

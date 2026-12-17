@@ -300,6 +300,8 @@ class LedgerManager extends Manager
      * {@see Translations}: the kind's, with the provider in a reported
      * status's, the status's and the method's.
      *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
+     *
      * @param PaymentEntry $entry
      * @return string
      */
@@ -371,6 +373,8 @@ class LedgerManager extends Manager
      * The provider's own id for a movement, when it says something the
      * payment id does not; else null.
      *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
+     *
      * @param PaymentEntry $entry
      * @return string|null
      */
@@ -386,9 +390,11 @@ class LedgerManager extends Manager
     }
 
     /**
-     * The provider's dashboard page for the payment, on the first entry
-     * under its id — an attempt's start, or an unknown id's one entry — so
-     * a payment carries the link once.
+     * The provider's dashboard page for the payment, for the first entry
+     * under its id — an attempt's start, or an unknown id's one entry —
+     * else null.
+     *
+     * @deprecated Use {@see PaymentDashboard::url()}; removed in the next major.
      *
      * @param PaymentEntry $entry
      * @return string|null
@@ -404,8 +410,10 @@ class LedgerManager extends Manager
     }
 
     /**
-     * Whether the entry is one around the money rather than of it, and so
-     * muted: an attempt's start, or a status the provider reported.
+     * Whether the entry is one around the money rather than of it: an
+     * attempt's start, or a status the provider reported.
+     *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
      *
      * @param PaymentEntry $entry
      * @return bool
@@ -419,7 +427,9 @@ class LedgerManager extends Manager
     }
 
     /**
-     * A payment's heading: its provider and id.
+     * A payment's provider and id: "Mollie · tr_1".
+     *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
      *
      * @param PaymentEntry $entry
      * @return string
@@ -608,25 +618,38 @@ class LedgerManager extends Manager
     }
 
     /**
-     * Where the payment ended up: the status the provider reported last;
-     * with none, `received` once money came in, else `open`.
+     * Where the payment ended up: `canceled` once the shop abandoned it,
+     * until money comes in; else the status the provider reported last;
+     * with none, `received` once money came in, `credited` for a credit,
+     * else `open`.
      *
      * @param LedgerPayment $payment
-     * @return string A status's value, `received` or `open`.
+     * @return string A status's value, `received`, `credited` or `open`.
      */
     private static function outcome(LedgerPayment $payment): string
     {
+        $captured = $payment->has(EntryKind::Captured);
+
+        if (!$captured && $payment->has(EntryKind::AttemptAbandoned)) {
+            return PaymentStatus::Canceled->value;
+        }
+
         $status = $payment->lastStatus();
 
         if ($status !== null) {
             return $status->value;
         }
 
-        return $payment->hasCapture() ? 'received' : 'open';
+        if ($captured) {
+            return 'received';
+        }
+
+        return $payment->has(EntryKind::Credited) ? 'credited' : 'open';
     }
 
     /**
-     * An outcome's word: Paid, Waiting, Partly refunded, Received, Open.
+     * An outcome's word: Paid, Waiting, Partly refunded, Received,
+     * Credited, Open.
      *
      * @param string $outcome
      * @return string
@@ -641,7 +664,7 @@ class LedgerManager extends Manager
 
     /**
      * An outcome's label colour: money in, gone wrong, come to nothing, or
-     * given back; neutral while it is still open.
+     * given back; neutral while it is still open, and for a credit.
      *
      * @param string $outcome
      * @return string One of StringView's `STYLE_LABEL_*`

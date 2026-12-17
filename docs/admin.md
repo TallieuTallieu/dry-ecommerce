@@ -42,6 +42,8 @@ how it was paid. The columns:
 
 The **outcome** is the status the provider reported last. A payment it reported
 no status for reads **Received** once money came in on it, else **Open**.
+An attempt the shop abandoned reads **Canceled** whatever was reported, until money comes in on it.
+A credit (a `credited` entry, e.g. a coupon's) reads **Credited**.
 
 | Outcome         | From                  | Label   |
 | --------------- | --------------------- | ------- |
@@ -49,8 +51,9 @@ no status for reads **Received** once money came in on it, else **Open**.
 | Received        | no status, a capture  | green   |
 | Waiting         | `pending`             | neutral |
 | Open            | no status, no capture | neutral |
+| Credited        | a credit              | neutral |
 | Failed          | `failed`              | red     |
-| Canceled        | `canceled`            | muted   |
+| Canceled        | `canceled`, abandoned | muted   |
 | Expired         | `expired`             | muted   |
 | Refunded        | `refunded`            | orange  |
 | Partly refunded | `partially_refunded`  | orange  |
