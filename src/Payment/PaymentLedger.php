@@ -9,7 +9,6 @@ use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
-use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
@@ -764,7 +763,7 @@ class PaymentLedger
     }
 
     /**
-     * Write `balance`, and `updated` from the models' clock, rather than save()
+     * Write `balance`, and `updated` from the ledger's clock, rather than save()
      * the whole row: a webhook's copy of the order would otherwise put back
      * every column staff changed since it loaded. A test seam like
      * {@see write()}.
@@ -780,7 +779,7 @@ class PaymentLedger
                 Order::get_full_table_name() .
                 '` SET balance = ?, updated = ? WHERE id = ?',
             $balance,
-            Clock::time(),
+            $this->clock->now()->getTimestamp(),
             (int) $order->id
         );
     }
