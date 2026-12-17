@@ -275,7 +275,8 @@ class FillOrderLineFiguresCommand extends Command
     }
 
     /**
-     * The order, or null when its lines outlived it. A test seam.
+     * The order, or null when it was deleted since it was listed. A test
+     * seam.
      *
      * @param int $id
      * @return Order|null

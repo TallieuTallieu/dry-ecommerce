@@ -79,9 +79,19 @@ final class FakeFillOrderLineFiguresCommand extends FillOrderLineFiguresCommand
         $ids = [];
 
         foreach ($this->lines as $id => $lines) {
-            $state = (string) ($this->orders[$id]->state ?? 'placed');
+            // As the join does: lines without an order, and a draft's, are
+            // left. One in $gone was listed, then deleted before it was read.
+            if ($id <= $after) {
+                continue;
+            }
 
-            // As the join does: a draft's lines are left.
+            if (in_array($id, $this->gone, true)) {
+                $ids[] = $id;
+                continue;
+            }
+
+            $state = (string) ($this->orders[$id]->state ?? '');
+
             if (in_array($state, ['', 'draft'], true)) {
                 continue;
             }
