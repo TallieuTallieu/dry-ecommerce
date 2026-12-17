@@ -474,7 +474,9 @@ $outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettle
   again.
 - **A live attempt is abandoned first** ([below](#abandoning-an-attempt)),
   so the customer cannot pay it as well. If the gateway reports it paid
-  meanwhile, that lands as paid and `restart()` throws `AlreadyPaid`.
+  meanwhile, that lands as paid and `restart()` throws `AlreadyPaid`. Its
+  events go out before `pay()` is called: a listener that throws on them
+  stops `restart()` there.
 - **Then as a placement.** `payment_id` is cleared and the status derived
   without a current attempt, `pay()` is called and its outcome recorded
   through `start()`. A refused attempt reads `failed` and dispatches

@@ -69,6 +69,8 @@ before your commit: a listener can act on rows that are then rolled back.
 events it dispatches and sends them once its last write is done: the entries,
 the balance and `payment_status` are all written before any listener runs. A
 call made inside another, `start()` recomputing, sends with the outermost.
+`restart()` is two calls: it sends the abandoned attempt's events before it
+calls the gateway's `pay()`, then the new attempt's with `start()`.
 When a write throws partway, the events of what was already written still go
 out, then that throwable leaves the call.
 

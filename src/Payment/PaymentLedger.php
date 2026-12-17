@@ -330,8 +330,9 @@ class PaymentLedger
      * re-freezing it: its live attempt abandoned first ({@see abandon()}),
      * then a fresh attempt through $gateway, recorded as {@see start()}
      * records a placement's. The order keeps its lines, total and reference.
-     * Redirects nowhere: the caller sends the visitor on, or mails a
-     * redirect's address. See docs/payment.md#paying-again.
+     * The abandoned attempt's events go out before pay() is called, the new
+     * attempt's with start(). Redirects nowhere: the caller sends the visitor
+     * on, or mails a redirect's address. See docs/payment.md#paying-again.
      *
      * @param Order $order
      * @param PaymentInterface $gateway
@@ -346,10 +347,9 @@ class PaymentLedger
         Order $order,
         PaymentInterface $gateway
     ): PaymentOutcome {
-        return $this->holding(function () use (
-            $order,
-            $gateway
-        ): PaymentOutcome {
+        // Abandoning sends its events before paying again: a listener that
+        // throws on them stops restart() before pay().
+        $this->holding(function () use ($order): void {
             $order->forgetPaymentEntries();
 
             if ($order->getState() === OrderState::Draft) {
@@ -376,12 +376,12 @@ class PaymentLedger
             $order->payment_id = null;
             $order->saveColumns('payment_id');
             $this->recompute($order);
-
-            $outcome = $gateway->pay($order);
-            $this->start($order, $gateway->provider(), $outcome);
-
-            return $outcome;
         });
+
+        $outcome = $gateway->pay($order);
+        $this->start($order, $gateway->provider(), $outcome);
+
+        return $outcome;
     }
 
     /**

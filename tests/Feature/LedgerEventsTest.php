@@ -18,22 +18,28 @@ declare(strict_types=1);
 use Oak\Dispatcher\Dispatcher;
 use Tests\Support\FakeBuyable;
 use Tests\Support\FakeCartRelease;
+use Tests\Support\FakePayment;
 use Tests\Support\InMemoryOrder;
 use Tests\Support\InMemoryPaymentLedger;
 use Tnt\Ecommerce\Admin\CancelOrderAction;
 use Tnt\Ecommerce\Cart\CartRelease;
 use Tnt\Ecommerce\Clock\FrozenClock;
+use Tnt\Ecommerce\Contracts\OrderInterface;
+use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Created;
 use Tnt\Ecommerce\Events\Order\Credited;
 use Tnt\Ecommerce\Events\Order\MoneyReceived;
 use Tnt\Ecommerce\Events\Order\OrderEvent;
+use Tnt\Ecommerce\Events\Order\PaymentCanceled;
 use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\Movement;
+use Tnt\Ecommerce\Payment\PaymentOutcome;
 use Tnt\Ecommerce\Payment\PaymentRedirect;
+use Tnt\Ecommerce\Payment\PaymentRefused;
 use Tnt\Ecommerce\Payment\PaymentReport;
 use Tnt\Ecommerce\Payment\PaymentSettled;
 use Tnt\Ecommerce\Payment\PaymentStatus;
@@ -506,5 +512,94 @@ it(
         expect(
             heardAt($heard, 0, MoneyReceived::class)->getEntry()->reference
         )->toBe('cap_2');
+    }
+);
+
+it(
+    "sends the abandoned attempt's events before restart() pays again",
+    function (): void {
+        $heard = [];
+        [$order, $ledger] = ledgerHeard($heard);
+        $hear = function () use (&$heard): array {
+            return heardNames($heard);
+        };
+        $payment = new class ($hear) implements PaymentInterface {
+            /**
+             * @var list<string>|null
+             */
+            public ?array $heardAtPay = null;
+
+            /**
+             * @param Closure(): list<string> $hear
+             */
+            public function __construct(private Closure $hear) {}
+
+            public function provider(): string
+            {
+                return 'fake';
+            }
+
+            public function pay(OrderInterface $order): PaymentOutcome
+            {
+                $this->heardAtPay = ($this->hear)();
+
+                return new PaymentRefused('tr_2');
+            }
+        };
+
+        $ledger->restart($order, $payment);
+
+        expect($payment->heardAtPay)->toBe(['PaymentCanceled']);
+        expect(heardNames($heard))->toBe(['PaymentCanceled', 'PaymentFailed']);
+    }
+);
+
+it(
+    'stops restart() before pay() when a PaymentCanceled listener throws',
+    function (): void {
+        $heard = [];
+        [$order, $ledger, $dispatcher] = ledgerHeard($heard);
+        $dispatcher->addListener(
+            OrderEvent::class,
+            throwingOn(PaymentCanceled::class)
+        );
+        $payment = new FakePayment();
+
+        expect(fn() => $ledger->restart($order, $payment))->toThrow(
+            RuntimeException::class,
+            'listener'
+        );
+
+        expect($payment->paid)->toBe([]);
+        expect(heardNames($heard))->toBe(['PaymentCanceled']);
+    }
+);
+
+it(
+    'sends what a listener writes through the ledger while it hears',
+    function (): void {
+        $heard = [];
+        [$order, $ledger, $dispatcher] = ledgerHeard($heard);
+        $dispatcher->addListener(OrderEvent::class, function (
+            OrderEvent $event
+        ) use ($ledger, $order): void {
+            if ($event instanceof MoneyReceived) {
+                $ledger->credit($order, 500, 'coupon', 'THANKS');
+            }
+        });
+
+        // €5 too much, given back as a credit from inside send().
+        $ledger->receive($order, 10500, 'cash', 'till_1');
+
+        expect(heardNames($heard))->toBe([
+            'MoneyReceived',
+            'Credited',
+            'BalanceChanged',
+            'BalanceChanged',
+            'Paid',
+        ]);
+        $credited = heardAt($heard, 2, BalanceChanged::class);
+        expect($credited->getBefore())->toBe(-500);
+        expect($credited->getAfter())->toBe(0);
     }
 );
