@@ -634,27 +634,18 @@ class PaymentLedger
                 throw NotCreditable::notKept($order, $take->getAmount());
             }
 
-            $entry = $this->entry(
+            $entry = $this->putBackOnVoucher(
                 $order,
-                self::PROVIDER_VOUCHER,
-                self::PROVIDER_VOUCHER . '_' . bin2hex(random_bytes(8)),
-                EntryKind::Credited
+                $take,
+                EntryKind::Credited,
+                self::PROVIDER_VOUCHER . '_' . bin2hex(random_bytes(8))
             );
-            $entry->amount = $take->getAmount();
-            $entry->reference = $reference;
-            $entry->coupon = $take->getCouponId();
 
-            try {
-                $this->write($entry);
-            } catch (DuplicateEntryException) {
+            if ($entry === null) {
                 // Another request credited it first.
                 $this->recompute($order);
 
                 return false;
-            }
-
-            if ($entry->coupon !== null) {
-                $this->restoreCouponBalance($entry->coupon, $take->getAmount());
             }
 
             $this->announce($order, $entry);
@@ -1184,27 +1175,56 @@ class PaymentLedger
                 continue;
             }
 
-            $entry = $this->entry(
+            // Null when another request gave it back first.
+            $this->putBackOnVoucher(
                 $order,
-                self::PROVIDER_VOUCHER,
-                $take->payment_id,
-                EntryKind::CaptureReversed
+                $take,
+                EntryKind::CaptureReversed,
+                $take->payment_id
             );
-            $entry->amount = $take->getAmount();
-            $entry->reference = $take->reference;
-            $entry->coupon = $take->getCouponId();
-
-            try {
-                $this->write($entry);
-            } catch (DuplicateEntryException) {
-                // Another request gave it back first.
-                continue;
-            }
-
-            if ($entry->coupon !== null) {
-                $this->restoreCouponBalance($entry->coupon, $take->getAmount());
-            }
         }
+    }
+
+    /**
+     * Put a take's money back on its voucher, once: write the entry of
+     * $kind under the take's reference first, and only the call whose
+     * entry was written restores the coupon balance — UNIQUE (provider,
+     * kind, reference) refuses every other. Answers the written entry, or
+     * null when another request wrote it first.
+     *
+     * @param Order $order
+     * @param PaymentEntry $take
+     * @param EntryKind $kind `capture_reversed` or `credited`.
+     * @param string $paymentId
+     * @return PaymentEntry|null
+     */
+    private function putBackOnVoucher(
+        Order $order,
+        PaymentEntry $take,
+        EntryKind $kind,
+        string $paymentId
+    ): ?PaymentEntry {
+        $entry = $this->entry(
+            $order,
+            self::PROVIDER_VOUCHER,
+            $paymentId,
+            $kind
+        );
+        $entry->amount = $take->getAmount();
+        $entry->reference = $take->reference;
+        $entry->coupon = $take->getCouponId();
+
+        try {
+            $this->write($entry);
+        } catch (DuplicateEntryException) {
+            return null;
+        }
+
+        if ($entry->coupon !== null) {
+            $this->restoreCouponBalance($entry->coupon, $take->getAmount());
+        }
+
+        return $entry;
     }
 
     /**
