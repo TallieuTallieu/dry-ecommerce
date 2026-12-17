@@ -36,9 +36,25 @@ it('autoloads every public contract', function (string $contract): void {
     Tnt\Ecommerce\Contracts\StockWorkerInterface::class,
     Tnt\Ecommerce\Contracts\TaxableInterface::class,
     Tnt\Ecommerce\Contracts\TaxRateInterface::class,
+    Tnt\Ecommerce\Contracts\TestModeInterface::class,
     Tnt\Ecommerce\Contracts\TotalingInterface::class,
     Tnt\Ecommerce\Contracts\UserResolverInterface::class,
 ]);
+
+it('keeps test mode optional for a gateway', function (): void {
+    // A shop asks for it with instanceof; NullPayment moves no money but is
+    // no provider's test environment.
+    expect(
+        is_a(
+            Tnt\Ecommerce\Contracts\PaymentGatewayInterface::class,
+            Tnt\Ecommerce\Contracts\TestModeInterface::class,
+            true
+        )
+    )->toBeFalse();
+    expect(new Tnt\Ecommerce\Payment\NullPayment())->not->toBeInstanceOf(
+        Tnt\Ecommerce\Contracts\TestModeInterface::class
+    );
+});
 
 it('autoloads the money helper', function (): void {
     expect(class_exists(Tnt\Ecommerce\Money::class))->toBeTrue();
