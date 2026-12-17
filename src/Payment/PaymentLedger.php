@@ -17,6 +17,7 @@ use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Credited;
+use Tnt\Ecommerce\Events\Order\Edited;
 use Tnt\Ecommerce\Events\Order\MoneyReceived;
 use Tnt\Ecommerce\Events\Order\OrderEvent;
 use Tnt\Ecommerce\Events\Order\Paid;
@@ -28,11 +29,13 @@ use Tnt\Ecommerce\Events\Order\PaymentRefunded;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\NotPlaced;
+use Tnt\Ecommerce\NotRetotalable;
 use Tnt\Ecommerce\Order\OrderState;
 
 /**
  * The one writer of the payment ledger, of `payment_status` and of `balance`
- * — and so of a cancel, which rewrites the balance.
+ * — and so of a cancel, which rewrites the balance, and of an edited
+ * order's totals, written with it ({@see retotal()}).
  * A gateway reports; this compares the report with what is written, adds only
  * what is missing, and derives the order's status and balance from the
  * entries. See docs/payment.md.
@@ -596,6 +599,98 @@ class PaymentLedger
     }
 
     /**
+     * Count an edited order's money again from its lines, as placing counted
+     * it: the subtotal, the reduction (the lines' frozen shares and what came
+     * off delivery), the tax at each line's frozen rate and at delivery's,
+     * and the total under the order's own price convention; then the
+     * balance. The totals and the balance land in one write. Dispatches
+     * {@see BalanceChanged} when the balance moved, then {@see Edited}, every
+     * time. Moves no status: a paid order stays paid, and its balance says
+     * what is owed or to give back. Run it inside
+     * {@see \Tnt\Ecommerce\Order\OrderLock::run()}, after
+     * {@see Order::addLines()} or {@see \Tnt\Ecommerce\Model\OrderItem::setQuantity()}.
+     * See docs/orders.md#editing-a-placed-order.
+     *
+     * @param Order $order
+     * @return void
+     *
+     * @throws NotPlaced For a draft.
+     * @throws AlreadyCanceled If the shop canceled it.
+     * @throws NotRetotalable While a payment is under way; and for an order
+     *                        placed before its figures were frozen whose
+     *                        lines took a share or whose delivery is
+     *                        taxed, until ecommerce:fill-order-line-figures
+     *                        ran.
+     */
+    public function retotal(Order $order): void
+    {
+        $this->holding(function () use ($order): void {
+            $order->forgetPaymentEntries();
+            $refusal = $order->editRefusal();
+
+            if ($refusal !== null) {
+                throw $refusal;
+            }
+
+            $convention = $order->getPriceConvention();
+            $deliveryReduction = $order->getFulfillmentReduction();
+            $delivery = $order->getFulfillmentCost() - $deliveryReduction;
+            $deliveryRate = $order->getDeliveryVatPercentage();
+
+            // Before its figures were frozen: exact only where they are 0.
+            $linesTookAShare = $order->getReduction() !== $deliveryReduction;
+
+            if ($deliveryRate === null && $delivery !== 0) {
+                throw NotRetotalable::withoutFigures($order);
+            }
+
+            $subtotal = 0;
+            $reduction = $deliveryReduction;
+            $tax = $convention->taxOn($delivery, $deliveryRate ?? 0);
+
+            /** @var \Tnt\Ecommerce\Model\OrderItem $line */
+            foreach ($order->getItems() as $line) {
+                $share = $line->getReduction();
+
+                if ($share === null && $linesTookAShare) {
+                    throw NotRetotalable::withoutFigures($order);
+                }
+
+                $share ??= 0;
+                $rate = $line->getVatPercentage();
+                $subtotal += $line->getPrice();
+                $reduction += $share;
+
+                if ($rate !== null) {
+                    $tax += $convention->taxOn(
+                        $line->getPrice() - $share,
+                        $rate
+                    );
+                }
+            }
+
+            $totalBefore = $order->getTotal();
+            $balanceBefore = $order->balance;
+            $total =
+                $subtotal +
+                $order->getFulfillmentCost() -
+                $reduction +
+                ($convention->addsTaxToTheTotal() ? $tax : 0);
+
+            $order->subtotal = $subtotal;
+            $order->reduction = $reduction;
+            $order->tax = $tax;
+            $order->total = $total;
+            $balance = $order->balanceFromEntries();
+            $order->balance = $balance;
+
+            $this->writeTotals($order);
+            $this->balanceMoved($order, $balanceBefore, $balance);
+            $this->hold(new Edited($order, $totalBefore, $total));
+        });
+    }
+
+    /**
      * Run a public call's writes, holding the events they dispatch, then send
      * them in the order dispatched — also when a write threw, so money
      * written never goes unannounced, and a listener never stops the writes.
@@ -963,6 +1058,36 @@ class PaymentLedger
             $balance,
             $this->clock->now()->getTimestamp(),
             (int) $order->id
+        );
+    }
+
+    /**
+     * Write the totals {@see retotal()} counted and the balance, `updated`
+     * from the ledger's clock with them, in one statement, only while the
+     * row is placed: a copy read before a cancel puts no total back on a
+     * canceled order. Columns alone rather than save(), for the reason
+     * {@see writeBalance()} gives. A test seam like {@see write()}.
+     *
+     * @param Order $order
+     * @return void
+     */
+    protected function writeTotals(Order $order): void
+    {
+        Connection::get()->update_query(
+            'UPDATE `' .
+                Order::get_full_table_name() .
+                '` SET subtotal = ?, reduction = ?, tax = ?, total = ?,' .
+                ' balance = ?, updated = ? WHERE id = ? AND state NOT IN (?, ?, ?)',
+            $order->subtotal,
+            $order->reduction,
+            $order->tax,
+            $order->total,
+            $order->balance,
+            $this->clock->now()->getTimestamp(),
+            (int) $order->id,
+            '',
+            OrderState::Draft->value,
+            OrderState::Canceled->value
         );
     }
 

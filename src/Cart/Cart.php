@@ -722,44 +722,10 @@ class Cart implements CartInterface, TotalingInterface
             $order->saveColumns('order_id');
         }
 
-        // Copy every cart line onto the order. Read the lines once: the
-        // second pass below walks the same list, and a storage answers items()
-        // with a query.
-        $cartItems = $this->items();
-
-        /** @var array<string, \Tnt\Ecommerce\Model\OrderItem> $frozen */
-        $frozen = [];
-
-        foreach ($cartItems as $index => $item) {
-            $line = $order->add($item);
-
-            // Its share of the reduction, keyed as items() is: the shares
-            // add up to the reduction less what came off delivery.
-            $line->reduction = $split['lines'][$index] ?? 0;
-            $line->save();
-
-            $frozen[$item->getId()] = $line;
-        }
-
-        // Then the parent/child links, once every line has a row — a deposit
-        // may well be copied before the crate it hangs off. A link whose
-        // parent is not on this order is dropped rather than half-written.
-        foreach ($cartItems as $item) {
-            $parent = $item->getParent();
-
-            if ($parent === null) {
-                continue;
-            }
-
-            $line = $frozen[$item->getId()] ?? null;
-            $parentLine = $frozen[$parent->getId()] ?? null;
-
-            if ($line === null || $parentLine === null) {
-                continue;
-            }
-
-            $line->setParent($parentLine);
-        }
+        // Copy every cart line onto the order, each with its share of the
+        // reduction, keyed as items() is: the shares add up to the reduction
+        // less what came off delivery.
+        $order->addLines($this->items(), $split['lines']);
 
         // The cart→order link — what the Paid reaction follows back to
         // soft-delete this cart once the money arrives.

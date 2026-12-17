@@ -10,8 +10,8 @@ use Tnt\Ecommerce\Model\Order;
 /**
  * Placing an order whose money already arrived is refused: re-placement
  * re-freezes the same row from the cart, and that would rewrite what was
- * paid for. Paying it again is refused too ({@see toRestart()}). See
- * docs/orders.md.
+ * paid for; a paid order is edited instead. Paying it again is refused too
+ * ({@see toRestart()}). See docs/orders.md.
  */
 final class AlreadyPaid extends LogicException
 {
@@ -33,8 +33,8 @@ final class AlreadyPaid extends LogicException
                 'Order %s cannot be placed again: its payment status is ' .
                     "'%s'. Re-placement re-freezes the order from the cart, " .
                     'and money has already arrived for what it froze last ' .
-                    'time. A correction to a paid order is a refund and a ' .
-                    'new order, not a rewrite.',
+                    'time. A paid order is edited, not re-placed: see ' .
+                    'docs/orders.md#editing-a-placed-order.',
                 $reference !== '' ? $reference : '#' . ($order->id ?? '?'),
                 $order->getPaymentStatus()->value
             )
@@ -54,8 +54,7 @@ final class AlreadyPaid extends LogicException
         return new self(
             sprintf(
                 "Order %s cannot be paid again: its payment status is '%s'. " .
-                    'Money has already arrived for it; a correction to a ' .
-                    'paid order is a refund and a new order.',
+                    'Money has already arrived for it.',
                 $reference !== '' ? $reference : '#' . ($order->id ?? '?'),
                 $order->getPaymentStatus()->value
             )

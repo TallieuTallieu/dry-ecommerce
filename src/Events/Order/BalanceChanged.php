@@ -6,8 +6,8 @@ use Tnt\Ecommerce\Contracts\OrderInterface;
 
 /**
  * The ledger wrote a different balance for the order: money moved, the
- * total was edited ({@see \Tnt\Ecommerce\Payment\PaymentLedger::rebalance()})
- * or the shop canceled it. Not at placing or re-placing: {@see Created}
+ * order was edited ({@see \Tnt\Ecommerce\Payment\PaymentLedger::retotal()},
+ * which sends {@see Edited} after it) or the shop canceled it. Not at placing or re-placing: {@see Created}
  * stands for the new balance there. Its before is the balance on the copy of
  * the order the ledger was handed, so it is exact only inside
  * {@see \Tnt\Ecommerce\Order\OrderLock::run()}, on the locked copy; outside

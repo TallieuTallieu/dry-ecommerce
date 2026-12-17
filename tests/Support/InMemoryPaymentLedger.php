@@ -115,6 +115,30 @@ final class InMemoryPaymentLedger extends PaymentLedger
     }
 
     /**
+     * What each `writeTotals()` statement wrote, in order: one per retotal.
+     *
+     * @var list<array{subtotal: mixed, reduction: mixed, tax: mixed, total: mixed, balance: mixed}>
+     */
+    public array $totalWrites = [];
+
+    /**
+     * @param Order $order
+     * @return void
+     */
+    protected function writeTotals(Order $order): void
+    {
+        $this->totalWrites[] = [
+            'subtotal' => $order->subtotal,
+            'reduction' => $order->reduction,
+            'tax' => $order->tax,
+            'total' => $order->total,
+            'balance' => $order->balance,
+        ];
+        $this->balances[$order->id ?? 'object ' . spl_object_id($order)] =
+            (int) $order->balance;
+    }
+
+    /**
      * The compare-and-set: a row this ledger has not canceled yet reads as
      * placed — cancel() already refused a draft by its own copy.
      *

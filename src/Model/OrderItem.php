@@ -3,8 +3,10 @@
 namespace Tnt\Ecommerce\Model;
 
 use dry\orm\Model;
+use InvalidArgumentException;
 use Tnt\Ecommerce\Cart\LineOptions;
 use Tnt\Ecommerce\Cart\Variant;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\OrderItemInterface;
 use Tnt\Ecommerce\Contracts\VariantInterface;
@@ -175,7 +177,7 @@ class OrderItem extends Model implements OrderItemInterface
     /**
      * Point this line at its parent. Deliberately not on
      * {@see OrderItemInterface}, which is a read-only view of a frozen line:
-     * the only caller is {@see Order}, copying the cart's link at placement
+     * the only caller is {@see Order::addLines()}, copying the cart's link
      * once every line has a row.
      *
      * @param OrderItem|null $parent
@@ -185,6 +187,70 @@ class OrderItem extends Model implements OrderItemInterface
     {
         $this->parent = $parent;
         $this->save();
+    }
+
+    /**
+     * Set the quantity of a line on a placed order. The frozen price scales
+     * with it, rounded half away from zero; its share of the reduction
+     * scales too when the order took a percentage coupon
+     * ({@see Order::getDiscountPercentage()}), else it is kept, held to the
+     * new price. Refused as any edit is ({@see Order::editRefusal()}); count
+     * the money again with
+     * {@see \Tnt\Ecommerce\Payment\PaymentLedger::retotal()} after. Not on
+     * {@see OrderItemInterface}, a read-only view. See
+     * docs/orders.md#editing-a-placed-order.
+     *
+     * @param int $quantity
+     * @return void
+     *
+     * @throws InvalidArgumentException For a quantity below 1.
+     * @throws \LogicException What {@see Order::editRefusal()} answers.
+     */
+    public function setQuantity(int $quantity): void
+    {
+        if ($quantity < 1) {
+            throw new InvalidArgumentException(
+                sprintf('A line\'s quantity is at least 1, not %d.', $quantity)
+            );
+        }
+
+        $order = $this->order;
+        $refusal = $order?->editRefusal();
+
+        if ($refusal !== null) {
+            throw $refusal;
+        }
+
+        $old = max(1, (int) $this->quantity);
+        $price = self::scaled((int) $this->price, $quantity, $old);
+        $share = $this->getReduction();
+
+        if ($share !== null) {
+            if ($order?->getDiscountPercentage() !== null) {
+                $share = self::scaled($share, $quantity, $old);
+            }
+
+            $share = min($share, max(0, $price));
+        }
+
+        $this->quantity = $quantity;
+        $this->price = $price;
+        $this->reduction = $share;
+        $this->updated = Clock::time();
+        $this->save();
+    }
+
+    /**
+     * An amount for $old scaled to $quantity, rounded half away from zero.
+     *
+     * @param int $amount In cents.
+     * @param int $quantity
+     * @param int $old At least 1.
+     * @return int
+     */
+    private static function scaled(int $amount, int $quantity, int $old): int
+    {
+        return (int) round(($amount * $quantity) / $old);
     }
 
     /**

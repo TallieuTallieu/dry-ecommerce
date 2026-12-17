@@ -8,19 +8,20 @@ they go out, in what order, and what a listener that throws does.
 Every one extends `Tnt\Ecommerce\Events\Order\OrderEvent`, and
 `getOrder()` hands back the order it is about.
 
-| Event                      | Goes out when                                                                                                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Created`                  | The order was [placed](orders.md#the-place-step), before `pay()`; again on [re-placement](orders.md#re-placement), when `isRePlaced()` answers true.                                 |
-| `MoneyReceived`            | The ledger wrote a capture; `getEntry()` is it. Also on a paid order (a top-up) and on a canceled one.                                                                               |
-| `Credited`                 | [`credit()`](payment.md#credits) wrote a credit; `getEntry()` is it.                                                                                                                 |
-| `BalanceChanged`           | The ledger wrote a [balance](payment.md#the-balance) other than the one the order held; `getBefore()` and `getAfter()`, in cents. Not at placing: `Created` stands for that balance. |
-| `Paid`                     | The derived payment status became `paid`. Never for a canceled order.                                                                                                                |
-| `PaymentFailed`            | The status became `failed`.                                                                                                                                                          |
-| `PaymentCanceled`          | The status became `canceled`: the payment, not the order.                                                                                                                            |
-| `PaymentExpired`           | The status became `expired`.                                                                                                                                                         |
-| `PaymentRefunded`          | The status became `refunded`.                                                                                                                                                        |
-| `PaymentPartiallyRefunded` | The status became `partially_refunded`.                                                                                                                                              |
-| `Canceled`                 | The shop [canceled](orders.md#canceling-an-order) the order. Once. `getReason()`, `getBy()` and `getCanceledAt()` say why, who and when.                                             |
+| Event                      | Goes out when                                                                                                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Created`                  | The order was [placed](orders.md#the-place-step), before `pay()`; again on [re-placement](orders.md#re-placement), when `isRePlaced()` answers true.                                         |
+| `MoneyReceived`            | The ledger wrote a capture; `getEntry()` is it. Also on a paid order (a top-up) and on a canceled one.                                                                                       |
+| `Credited`                 | [`credit()`](payment.md#credits) wrote a credit; `getEntry()` is it.                                                                                                                         |
+| `BalanceChanged`           | The ledger wrote a [balance](payment.md#the-balance) other than the one the order held; `getBefore()` and `getAfter()`, in cents. Not at placing: `Created` stands for that balance.         |
+| `Paid`                     | The derived payment status became `paid`. Never for a canceled order.                                                                                                                        |
+| `PaymentFailed`            | The status became `failed`.                                                                                                                                                                  |
+| `PaymentCanceled`          | The status became `canceled`: the payment, not the order.                                                                                                                                    |
+| `PaymentExpired`           | The status became `expired`.                                                                                                                                                                 |
+| `PaymentRefunded`          | The status became `refunded`.                                                                                                                                                                |
+| `PaymentPartiallyRefunded` | The status became `partially_refunded`.                                                                                                                                                      |
+| `Canceled`                 | The shop [canceled](orders.md#canceling-an-order) the order. Once. `getReason()`, `getBy()` and `getCanceledAt()` say why, who and when.                                                     |
+| `Edited`                   | The ledger [counted an edited order's money again](orders.md#editing-a-placed-order) (`retotal()`), every time, after `BalanceChanged`; `getBefore()` and `getAfter()`: the total, in cents. |
 
 The payment events go out once per change of the status; see
 [deriving the status](payment.md#deriving-the-status). The money events go
@@ -73,7 +74,7 @@ paid. Inside a transaction of your own the events also go out at once,
 before your commit: a listener can act on rows that are then rolled back.
 
 **The ledger's, at the end of its call.** One call of `PaymentLedger`
-(`start()`, `apply()`, `receive()`, `credit()`, `cancel()`, …) keeps the
+(`start()`, `apply()`, `receive()`, `credit()`, `cancel()`, `retotal()`, …) keeps the
 events it dispatches and sends them once its last write is done: the entries,
 the balance and `payment_status` are all written before any listener runs. A
 call made inside another, `start()` recomputing, sends with the outermost.
@@ -118,8 +119,8 @@ Sending one event runs, in this order:
 
 Within one call of the ledger the events are dispatched in this order:
 `MoneyReceived` and `Credited`, one per entry written, then
-`BalanceChanged`, then the status event (`Paid`, `PaymentFailed`, …, or
-`Canceled`). A listener on `BalanceChanged` finds the money's entries
+`BalanceChanged`, then the status event (`Paid`, `PaymentFailed`, …,
+`Canceled`, or `Edited`). A listener on `BalanceChanged` finds the money's entries
 written; one on the status event finds the balance written.
 
 A NullPayment checkout dispatches `Created`, then `MoneyReceived`,
