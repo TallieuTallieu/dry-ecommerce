@@ -13,10 +13,12 @@ declare(strict_types=1);
  */
 
 use Oak\Dispatcher\Dispatcher;
+use Tests\Support\CancelingGateway;
 use Tests\Support\InMemoryOrder;
 use Tests\Support\InMemoryPaymentLedger;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCameToNothing;
+use Tnt\Ecommerce\Events\Order\PaymentCanceled;
 use Tnt\Ecommerce\Events\Order\PaymentExpired;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
@@ -25,18 +27,26 @@ use Tnt\Ecommerce\Payment\PaymentRedirect;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
- * A placed €100 order with a live attempt `tr_1` under `fake`. Paid,
- * PaymentExpired and every PaymentCameToNothing are counted into $heard.
+ * A placed €100 order with a live attempt `tr_1` under `fake`, and a ledger
+ * over $gateway. Paid, PaymentExpired, PaymentCanceled and every
+ * PaymentCameToNothing are counted into $heard.
  *
  * @param array<string, int> $heard
  * @return array{InMemoryOrder, InMemoryPaymentLedger}
  */
-function paidAroundOrder(array &$heard = []): array
-{
+function paidAroundOrder(
+    array &$heard = [],
+    ?CancelingGateway $gateway = null
+): array {
     $dispatcher = new Dispatcher();
 
     foreach (
-        [Paid::class, PaymentExpired::class, PaymentCameToNothing::class]
+        [
+            Paid::class,
+            PaymentExpired::class,
+            PaymentCanceled::class,
+            PaymentCameToNothing::class,
+        ]
         as $event
     ) {
         $dispatcher->addListener($event, function () use (
@@ -47,7 +57,7 @@ function paidAroundOrder(array &$heard = []): array
         });
     }
 
-    $ledger = new InMemoryPaymentLedger($dispatcher);
+    $ledger = new InMemoryPaymentLedger($dispatcher, null, $gateway);
 
     $order = new InMemoryOrder();
     $order->state = OrderState::Placed->value;
@@ -152,6 +162,53 @@ it('keeps a paid order paid through a top-up attempt', function (): void {
     expect($order->hasPaymentUnderWay())->toBeFalse();
     expect($heard)->toBe([Paid::class => 1]);
 });
+
+it('abandons a payment under way on a paid order', function (
+    Closure $arrange,
+    string $attempt
+): void {
+    // The order reads paid, so its attempt is no live one; abandon() must
+    // still withdraw it, or the customer can pay a second time.
+    $heard = [];
+    $gateway = new CancelingGateway();
+    [$order, $ledger] = paidAroundOrder($heard, $gateway);
+
+    $arrange($ledger, $order);
+    $ledger->abandon($order);
+
+    $last = $ledger->written[count($ledger->written) - 1];
+    expect($gateway->canceled)->toBe([$attempt]);
+    expect($last->kind)->toBe(EntryKind::AttemptAbandoned->value);
+    expect($last->payment_id)->toBe($attempt);
+    expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
+    expect($order->hasPaymentUnderWay())->toBeFalse();
+    expect($heard)->toBe([Paid::class => 1]);
+})->with([
+    'a top-up' => [
+        function (InMemoryPaymentLedger $ledger, InMemoryOrder $order): void {
+            reportOn($ledger, $order, PaymentStatus::Paid, [
+                new Movement(EntryKind::Captured, 'cap_1', 10000),
+            ]);
+
+            $order->total = 12000;
+            $ledger->rebalance($order);
+
+            $ledger->start(
+                $order,
+                'fake',
+                new PaymentRedirect('tr_2', 'https://pay.example/tr_2')
+            );
+        },
+        'tr_2',
+    ],
+    'its attempt, paid in cash around it' => [
+        fn(
+            InMemoryPaymentLedger $ledger,
+            InMemoryOrder $order
+        ) => $ledger->receive($order, 10000, 'cash'),
+        'tr_1',
+    ],
+]);
 
 it('still lets a fully refunded order read its new attempt', function (): void {
     // Nobody has paid for it any more, so the attempt decides again.

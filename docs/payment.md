@@ -487,10 +487,11 @@ $outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettle
 
 ## Abandoning an attempt
 
-`abandon($order)` ends the order's live attempt (`Order::hasLiveAttempt()`:
-it has one, and the status is still `pending`). Without one it does nothing.
-A top-up attempt on a paid order is not live by that test, since the order
-reads `paid`, so `abandon()` leaves it; `Order::hasPaymentUnderWay()` sees it.
+`abandon($order)` ends the order's payment under way
+(`Order::hasPaymentUnderWay()`: a current attempt that captured nothing, was
+not abandoned, and last reported `pending`). Without one it does nothing. A
+top-up attempt on a paid order counts: the order keeps reading `paid`, and
+abandoning it moves no status.
 
 A gateway that can withdraw a payment at its provider implements the
 optional `CancelsPaymentInterface`:
@@ -548,9 +549,9 @@ dispatches as any capture does: `MoneyReceived`, then `BalanceChanged`, then
 - **The method is kept as given**, on the capture, so
   `$order->getPaymentMethod()` answers it. See
   [How it was paid](#how-it-was-paid).
-- **Abandon a live attempt first** when the customer should no longer pay it.
-  `receive()` leaves it open; money that still arrives on it reads as to give
-  back.
+- **Abandon the payment under way** when the customer should no longer pay
+  it, before or after `receive()`, which leaves it open; money that still
+  arrives on it reads as to give back.
 
 ## How it was paid
 

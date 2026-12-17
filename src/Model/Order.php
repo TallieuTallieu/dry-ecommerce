@@ -756,8 +756,9 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Whether the current payment attempt is still under way: the order
-     * carries one, and its status is still pending.
+     * Whether the order reads `pending` with a current attempt: it carries
+     * one, and its payment status is pending. A top-up on a paid order reads
+     * `paid`, so it is none; {@see hasPaymentUnderWay()} sees it.
      *
      * @return bool
      */
@@ -779,12 +780,29 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     public function hasPaymentUnderWay(): bool
     {
+        return $this->getAttemptStatus() === PaymentStatus::Pending;
+    }
+
+    /**
+     * What the current attempt says, read from the ledger rather than the
+     * status: null when the order carries none or it captured money of its
+     * own; `canceled` once it was abandoned; else its last reported status,
+     * or `pending` before any report. The one reading of the current attempt
+     * behind {@see hasPaymentUnderWay()} and the ledger's derive().
+     *
+     * @internal Read {@see hasPaymentUnderWay()} or the payment status.
+     *
+     * @return PaymentStatus|null
+     */
+    public function getAttemptStatus(): ?PaymentStatus
+    {
         $current = (string) $this->payment_id;
 
         if ($current === '') {
-            return false;
+            return null;
         }
 
+        $abandoned = false;
         $status = PaymentStatus::Pending;
 
         foreach ($this->getPaymentEntries() as $entry) {
@@ -792,19 +810,26 @@ class Order extends Model implements OrderInterface, TotalingInterface
                 continue;
             }
 
-            if (
-                $entry->kind === EntryKind::Captured->value ||
-                $entry->kind === EntryKind::AttemptAbandoned->value
-            ) {
-                return false;
+            if ($entry->kind === EntryKind::Captured->value) {
+                return null;
             }
 
-            if ($entry->kind === EntryKind::StatusReported->value) {
+            // Abandoned is final: no report after it revives the attempt;
+            // only money arriving on it does.
+            if ($entry->kind === EntryKind::AttemptAbandoned->value) {
+                $abandoned = true;
+                $status = PaymentStatus::Canceled;
+            }
+
+            if (
+                !$abandoned &&
+                $entry->kind === EntryKind::StatusReported->value
+            ) {
                 $status = $entry->getStatus() ?? PaymentStatus::Pending;
             }
         }
 
-        return $status === PaymentStatus::Pending;
+        return $status;
     }
 
     /**

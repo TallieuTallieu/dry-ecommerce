@@ -385,13 +385,14 @@ class PaymentLedger
     }
 
     /**
-     * End the order's live attempt ({@see Order::hasLiveAttempt()}), so a
-     * restart or a payment outside the gateway does not leave it open. A
+     * End the order's payment under way ({@see Order::hasPaymentUnderWay()}),
+     * a top-up on a paid order included, so a restart or a payment outside
+     * the gateway does not leave it open. A
      * gateway that can withdraw it ({@see CancelsPaymentInterface}) is asked
      * to, and what it reports is applied: paid meanwhile lands as paid,
      * ended as ended. Without a report the attempt is recorded abandoned and
      * reads canceled; money that still arrives on it lands all the same.
-     * Nothing to do without a live attempt.
+     * Nothing to do without a payment under way.
      *
      * @param Order $order
      * @return void
@@ -404,7 +405,7 @@ class PaymentLedger
         $this->holding(function () use ($order): void {
             $order->forgetPaymentEntries();
 
-            if (!$order->hasLiveAttempt()) {
+            if (!$order->hasPaymentUnderWay()) {
                 return;
             }
 
@@ -420,7 +421,7 @@ class PaymentLedger
             if ($report !== null) {
                 $this->apply($order, $provider, $report);
 
-                if (!$order->hasLiveAttempt()) {
+                if (!$order->hasPaymentUnderWay()) {
                     return;
                 }
             }
@@ -733,54 +734,24 @@ class PaymentLedger
             return PaymentStatus::Paid;
         }
 
-        $current = (string) $order->payment_id;
-        $currentCaptured = false;
-        $abandoned = false;
-        $status = PaymentStatus::Pending;
-
-        foreach ($order->getPaymentEntries() as $entry) {
-            if ($current === '' || $entry->payment_id !== $current) {
-                continue;
-            }
-
-            if ($entry->kind === EntryKind::Captured->value) {
-                $currentCaptured = true;
-            }
-
-            // Abandoned is final: no report after it revives the attempt;
-            // only money arriving on it does, below.
-            if ($entry->kind === EntryKind::AttemptAbandoned->value) {
-                $abandoned = true;
-                $status = PaymentStatus::Canceled;
-            }
-
-            if (
-                !$abandoned &&
-                $entry->kind === EntryKind::StatusReported->value
-            ) {
-                $status = $entry->getStatus() ?? PaymentStatus::Pending;
-            }
-        }
+        $attempt = $order->getAttemptStatus();
 
         // A re-placed order awaiting payment, or a fresh attempt: the old
         // attempts' money does not describe it. Once somebody paid for it, a
         // later attempt (a top-up) or report does not take it back.
-        if ($current !== '' && !$currentCaptured && !$order->isPaidFor()) {
-            return $status;
+        if ($attempt !== null && !$order->isPaidFor()) {
+            return $attempt;
         }
 
         if (!$order->hasCapture()) {
             return PaymentStatus::Pending;
         }
 
-        $paid = $order->getPaid();
-        $returned = $order->getReturned();
-
-        if ($paid > 0 && $paid - $returned <= 0) {
+        if (!$order->isPaidFor()) {
             return PaymentStatus::Refunded;
         }
 
-        return $returned > 0
+        return $order->getReturned() > 0
             ? PaymentStatus::PartiallyRefunded
             : PaymentStatus::Paid;
     }
