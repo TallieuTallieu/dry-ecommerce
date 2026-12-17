@@ -55,12 +55,14 @@ class OrderEvents
 
     /**
      * The sender for a ledger or a cart built by hand: the app's own when
-     * the package is booted, so the reactions run and the events wait for
-     * the lock's commit as everywhere else; otherwise one that only
-     * dispatches, at once, to $dispatcher.
+     * the package is booted and $dispatcher is none or the app's own
+     * dispatcher, so the reactions run and the events wait for the lock's
+     * commit as everywhere else. Otherwise one that only dispatches, at
+     * once, to $dispatcher: a dispatcher of its own keeps a ledger apart
+     * from the app's listeners and reactions.
      *
-     * @param DispatcherInterface|null $dispatcher Where the fallback sends;
-     *        oak's Dispatcher facade when none is given.
+     * @param DispatcherInterface|null $dispatcher Where the events go; oak's
+     *        Dispatcher facade when none is given.
      * @return self
      */
     public static function shared(?DispatcherInterface $dispatcher = null): self
@@ -73,6 +75,15 @@ class OrderEvents
         }
 
         if (!$app->has(self::class)) {
+            return new self($dispatcher);
+        }
+
+        // A dispatcher that is not the app's own: send there alone.
+        if (
+            $dispatcher !== null &&
+            (!$app->has(DispatcherInterface::class) ||
+                $app->get(DispatcherInterface::class) !== $dispatcher)
+        ) {
             return new self($dispatcher);
         }
 

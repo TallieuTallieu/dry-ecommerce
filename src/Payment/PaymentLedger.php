@@ -48,8 +48,9 @@ class PaymentLedger
 
     /**
      * @param DispatcherInterface $dispatcher Where the events go when no
-     *                                        sender is given and the app has
-     *                                        none.
+     *                                        sender is given, unless it is
+     *                                        the booted app's own: then the
+     *                                        app's sender takes them.
      * @param ClockInterface|null $clock What now is for an entry's `created`
      *                                    and the order's `updated`.
      * @param PaymentInterface|null $payment The shop's gateway, asked to
@@ -58,9 +59,11 @@ class PaymentLedger
      * @param OrderEvents|null $events The container's sender, with the
      *                                 package's reactions and the lock's
      *                                 queue. By default the booted app's
+     *                                 when $dispatcher is the app's own
      *                                 (see {@see OrderEvents::shared()}),
      *                                 else one that only dispatches, at
-     *                                 once, to $dispatcher.
+     *                                 once, to $dispatcher, without the
+     *                                 reactions.
      */
     public function __construct(
         DispatcherInterface $dispatcher,

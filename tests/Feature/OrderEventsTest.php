@@ -325,7 +325,8 @@ it(
     function (): void {
         $dispatcher = bootEcommerce();
         $lock = new RecordingOrderLock(orderEvents());
-        // As a project builds one, with no sender of its own.
+        // As a project builds one, with no sender of its own, on the app's
+        // own dispatcher.
         $ledger = new InMemoryPaymentLedger($dispatcher);
         $coupon = new FakeCoupon(500);
 
@@ -409,6 +410,53 @@ it('drops the events of a lock whose rollback throws', function (): void {
 
     expect($heard)->toBe(1);
 });
+
+it(
+    'keeps a ledger built on a dispatcher of its own apart from the app',
+    function (): void {
+        $app = bootEcommerce();
+        $lock = new RecordingOrderLock(orderEvents());
+        // As a seeder builds one, so that no mail goes out.
+        $own = new Dispatcher();
+        $ledger = new InMemoryPaymentLedger($own);
+        $coupon = new FakeCoupon(500);
+
+        $order = new InMemoryOrder();
+        $order->id = 12;
+        $order->state = OrderState::Placed->value;
+        $order->total = 10000;
+        $order->discount = Tests\Support\FakeDiscountCode::withCoupon($coupon);
+        $lock->orders[12] = $order;
+        $ledger->start(
+            $order,
+            'fake',
+            new PaymentRedirect('tr_1', 'https://pay.example/tr_1')
+        );
+
+        $app->addListener(Paid::class, function () use ($lock): void {
+            $lock->note('app heard Paid');
+        });
+        $own->addListener(Paid::class, function () use ($lock): void {
+            $lock->note('own heard Paid');
+        });
+
+        $lock->run(12, function (Order $order) use ($lock, $ledger): void {
+            reportPaid($ledger, $order);
+            $lock->note('reported');
+        });
+
+        // At once, to its own dispatcher alone, without the reactions.
+        expect($lock->calls)->toBe([
+            'isolate',
+            'begin',
+            'lock 12',
+            'own heard Paid',
+            'reported',
+            'commit',
+        ]);
+        expect($coupon->redeemCount)->toBe(0);
+    }
+);
 
 it('runs the package reactions before any listener', function (): void {
     $dispatcher = bootEcommerce();

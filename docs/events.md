@@ -72,10 +72,13 @@ All of this goes through one sender, `Tnt\Ecommerce\Events\OrderEvents`, a
 container singleton the lock, the ledger, the cart and the webhook take from
 the container. A `PaymentLedger` or `Cart` built by hand with `new` and no
 `events:` takes the same one from the booted app (`OrderEvents::shared()`), so
-it keeps the package's reactions below and waits for the lock like the rest;
-the ledger's `$dispatcher` is then not used. Only where no app has booted the
-package does it get a sender of its own that dispatches at once, to that
-dispatcher, without the reactions.
+it keeps the package's reactions below and waits for the lock like the rest.
+For a ledger that holds only when its `$dispatcher` is the app's own
+`DispatcherInterface`. A ledger given a dispatcher of its own
+(`new PaymentLedger(new Dispatcher())`), or one built where no app has booted
+the package, gets a sender of its own that dispatches at once, to that
+dispatcher alone, without the reactions: the app's listeners hear nothing and
+no coupon is redeemed. A seeder or a test uses that to keep its writes apart.
 
 ## In what order
 
