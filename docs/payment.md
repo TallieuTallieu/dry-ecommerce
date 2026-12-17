@@ -91,18 +91,18 @@ ask.
 | `method`     | How the money was paid, on a `captured` entry. See below.               |
 | `card_label` | The card's brand, on a `captured` entry whose provider named one.       |
 
-| Kind                  | Written when                                                                                                     |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `attempt_started`     | `pay()` answered with a payment id. The first entry of every attempt.                                            |
-| `status_reported`     | A report's status differs from that attempt's last reported status.                                              |
-| `captured`            | Money arrived.                                                                                                   |
-| `refunded`            | Money went back.                                                                                                 |
-| `refund_reversed`     | A refund was undone.                                                                                             |
-| `chargeback`          | The customer's bank took the money back.                                                                         |
-| `chargeback_reversed` | A chargeback was undone.                                                                                         |
-| `credited`            | Money went back other than by a refund. See [Credits](#credits).                                                 |
-| `unknown_payment`     | A webhook named a payment id no attempt carries.                                                                 |
-| `attempt_abandoned`   | The shop ended a live attempt the provider said nothing of. See [Abandoning an attempt](#abandoning-an-attempt). |
+| Kind                  | Written when                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attempt_started`     | `pay()` answered with a payment id. The first entry of every attempt.                                                                                |
+| `status_reported`     | A report's status differs from that attempt's last reported status.                                                                                  |
+| `captured`            | Money arrived.                                                                                                                                       |
+| `refunded`            | Money went back.                                                                                                                                     |
+| `refund_reversed`     | A refund was undone.                                                                                                                                 |
+| `chargeback`          | The customer's bank took the money back.                                                                                                             |
+| `chargeback_reversed` | A chargeback was undone.                                                                                                                             |
+| `credited`            | Money went back other than by a refund. See [Credits](#credits).                                                                                     |
+| `unknown_payment`     | A webhook named a payment id no attempt carries.                                                                                                     |
+| `attempt_abandoned`   | The shop ended the payment under way, a top-up included, where the provider said nothing of it. See [Abandoning an attempt](#abandoning-an-attempt). |
 
 **An attempt** is the set of entries sharing a `payment_id`. There is no
 attempts table. `ecommerce_order.payment_id` stays as the pointer to the
