@@ -144,6 +144,8 @@ it(
                 'fulfillment_reduction',
                 'fulfillment_cost',
                 'tax',
+                'delivery_vat_percentage',
+                'discount_percentage',
                 'prices',
                 'fulfillment_method',
                 'fulfillment_attributes',

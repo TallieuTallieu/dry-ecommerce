@@ -224,3 +224,23 @@ it('gives the balance due and to give back by the payment position', function (
         0,
     ],
 ]);
+
+it(
+    'reads the frozen delivery rate and coupon percentage back as numbers',
+    function (): void {
+        // MySQL hands a DECIMAL column back as a string; NULL is every order
+        // placed before the columns existed, and a coupon that is no percentage.
+        $order = new Order();
+        $order->delivery_vat_percentage = '21.0000';
+        $order->discount_percentage = '7.50';
+
+        expect($order->getDeliveryVatPercentage())->toBe(21.0);
+        expect($order->getDiscountPercentage())->toBe(7.5);
+
+        $order->delivery_vat_percentage = null;
+        $order->discount_percentage = null;
+
+        expect($order->getDeliveryVatPercentage())->toBeNull();
+        expect($order->getDiscountPercentage())->toBeNull();
+    }
+);

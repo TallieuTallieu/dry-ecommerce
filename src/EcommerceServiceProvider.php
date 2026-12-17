@@ -21,6 +21,7 @@ use Tnt\Ecommerce\Cart\SessionCartStorage;
 use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Clock\SystemClock;
 use Tnt\Ecommerce\Console\FillOrderBalancesCommand;
+use Tnt\Ecommerce\Console\FillOrderLineFiguresCommand;
 use Tnt\Ecommerce\Console\FillOrderUuidsCommand;
 use Tnt\Ecommerce\Console\ReapDraftsCommand;
 use Tnt\Ecommerce\Contracts\AttributeStorageInterface;
@@ -44,6 +45,7 @@ use Tnt\Ecommerce\Revisions\AddBalanceToOrderTable;
 use Tnt\Ecommerce\Revisions\AddBoxToAddresses;
 use Tnt\Ecommerce\Revisions\AddCanceledAtToOrderTable;
 use Tnt\Ecommerce\Revisions\AddCartLifecycleColumns;
+use Tnt\Ecommerce\Revisions\AddDeliveryVatAndDiscountPercentageToOrderTable;
 use Tnt\Ecommerce\Revisions\AddFulfillmentAttributesToOrderTable;
 use Tnt\Ecommerce\Revisions\AddFulfillmentReductionToOrderTable;
 use Tnt\Ecommerce\Revisions\AddIndexesToEcommerceTables;
@@ -53,6 +55,7 @@ use Tnt\Ecommerce\Revisions\AddOrderLineIndexes;
 use Tnt\Ecommerce\Revisions\AddOrderStateColumn;
 use Tnt\Ecommerce\Revisions\AddParentToLineTables;
 use Tnt\Ecommerce\Revisions\AddPaymentMethodToPaymentEntry;
+use Tnt\Ecommerce\Revisions\AddReductionAndTitleToOrderItemTable;
 use Tnt\Ecommerce\Revisions\AddUuidToOrderTable;
 use Tnt\Ecommerce\Revisions\AddVariantToLineTables;
 use Tnt\Ecommerce\Revisions\AddVatPercentageToOrderItem;
@@ -140,6 +143,8 @@ class EcommerceServiceProvider extends ServiceProvider
                 MakeOrderBalanceNotNull::class,
                 AddOrderDetailColumns::class,
                 AddCanceledAtToOrderTable::class,
+                AddReductionAndTitleToOrderItemTable::class,
+                AddDeliveryVatAndDiscountPercentageToOrderTable::class,
             ]);
 
             /** @var MigrationManager $manager */
@@ -152,6 +157,7 @@ class EcommerceServiceProvider extends ServiceProvider
             $kernel->registerCommand(ReapDraftsCommand::class);
             $kernel->registerCommand(FillOrderUuidsCommand::class);
             $kernel->registerCommand(FillOrderBalancesCommand::class);
+            $kernel->registerCommand(FillOrderLineFiguresCommand::class);
         }
     }
 
@@ -231,6 +237,10 @@ class EcommerceServiceProvider extends ServiceProvider
             $app->set(
                 FillOrderBalancesCommand::class,
                 FillOrderBalancesCommand::class
+            );
+            $app->set(
+                FillOrderLineFiguresCommand::class,
+                FillOrderLineFiguresCommand::class
             );
         }
 

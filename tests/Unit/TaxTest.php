@@ -248,3 +248,10 @@ it('taxes no delivery when none was chosen', function (): void {
     expect($cart->getFulfillmentCost())->toBe(0);
     expect($cart->getTax())->toBe(210);
 });
+
+it('states the delivery rate it taxes with', function (): void {
+    expect(
+        (new TaxPolicy(PriceConvention::Inclusive, 5.5))->deliveryRate()
+    )->toBe(5.5);
+    expect((new TaxPolicy())->deliveryRate())->toBe(0);
+});

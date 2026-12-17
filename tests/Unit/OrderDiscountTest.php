@@ -36,20 +36,21 @@ function orderWithDeletedCode(int $fulfillmentReduction): Order
     return $order;
 }
 
-it('answers the code it was placed with', function (): void {
+it('answers the code it was placed with, and its coupon', function (): void {
     $coupon = InMemoryCoupon::percentage(10);
+    $coupon = $coupon->keptIn($coupon->store());
     $order = new Order();
-    $order->discount = FakeDiscountCode::forCoupon(
-        $coupon->keptIn($coupon->store()),
-        'SUMMER10'
-    );
+    $order->discount = FakeDiscountCode::forCoupon($coupon, 'SUMMER10');
 
     expect($order->getDiscountCode())->toBe('SUMMER10');
+    expect($order->getCoupon())->toBe($coupon);
 });
 
 it('answers no code without one, or once its row is gone', function (): void {
     expect((new Order())->getDiscountCode())->toBeNull();
     expect(orderWithDeletedCode(0)->getDiscountCode())->toBeNull();
+    expect((new Order())->getCoupon())->toBeNull();
+    expect(orderWithDeletedCode(0)->getCoupon())->toBeNull();
 });
 
 it('reads delivery off the coupon while it exists', function (

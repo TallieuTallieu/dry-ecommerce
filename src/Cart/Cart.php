@@ -26,11 +26,13 @@ use Tnt\Ecommerce\Contracts\TotalingInterface;
 use Tnt\Ecommerce\Contracts\UserResolverInterface;
 use Tnt\Ecommerce\Contracts\VariantInterface;
 use Tnt\Ecommerce\Discount\CouponRefusal;
+use Tnt\Ecommerce\Discount\CouponType;
 use Tnt\Ecommerce\Discount\Reach;
 use Tnt\Ecommerce\Discount\RefusedCode;
 use Tnt\Ecommerce\Events\Order\Created;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Facade\Container;
+use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\Customer;
 use Tnt\Ecommerce\Model\DiscountCode;
 use Tnt\Ecommerce\Model\Order;
@@ -63,6 +65,8 @@ class Cart implements CartInterface, TotalingInterface
         'fulfillment_reduction',
         'fulfillment_cost',
         'tax',
+        'delivery_vat_percentage',
+        'discount_percentage',
         'prices',
         'fulfillment_method',
         'fulfillment_attributes',
@@ -650,10 +654,22 @@ class Cart implements CartInterface, TotalingInterface
         $order->reduction = $this->getReduction();
 
         // What of it came off delivery — delivery's tax was worked out on
-        // the rest, and a breakdown of the order needs to know.
-        $order->fulfillment_reduction = $this->reductionSplit()['delivery'];
+        // the rest, and a breakdown of the order needs to know. The lines'
+        // shares are frozen onto them below, from the same split.
+        $split = $this->reductionSplit();
+        $order->fulfillment_reduction = $split['delivery'];
         $order->fulfillment_cost = $this->getFulfillmentCost();
         $order->tax = $this->getTax();
+        $order->delivery_vat_percentage = $this->tax->deliveryRate();
+
+        // Only the shipped percentage coupon: what an edit scales the lines'
+        // shares by. A fixed coupon, or a shop's own, leaves it NULL.
+        $coupon = $this->getCoupon();
+        $order->discount_percentage =
+            $coupon instanceof Coupon &&
+            $coupon->getType() === CouponType::Percentage
+                ? $coupon->getPercentage()
+                : null;
 
         // The convention travels with the order — "was this total gross or
         // net" is not recoverable from the numbers alone.
@@ -714,8 +730,15 @@ class Cart implements CartInterface, TotalingInterface
         /** @var array<string, \Tnt\Ecommerce\Model\OrderItem> $frozen */
         $frozen = [];
 
-        foreach ($cartItems as $item) {
-            $frozen[$item->getId()] = $order->add($item);
+        foreach ($cartItems as $index => $item) {
+            $line = $order->add($item);
+
+            // Its share of the reduction, keyed as items() is: the shares
+            // add up to the reduction less what came off delivery.
+            $line->reduction = $split['lines'][$index] ?? 0;
+            $line->save();
+
+            $frozen[$item->getId()] = $line;
         }
 
         // Then the parent/child links, once every line has a row — a deposit

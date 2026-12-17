@@ -18,6 +18,7 @@ use Tests\Support\FakeBuyable;
 use Tests\Support\FakeCoupon;
 use Tests\Support\FakeDeliveryCoupon;
 use Tests\Support\FakeUndiscountedBuyable;
+use Tests\Support\FakeVoucherDepositBuyable;
 use Tests\Support\InMemoryOrder;
 use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Discount\Reach;
@@ -239,3 +240,17 @@ it(
         ]);
     }
 );
+
+it('asks a buyable whether it takes a discount', function (): void {
+    $voucher = new FakeVoucherDepositBuyable('3', 500);
+
+    expect(Reach::takesDiscount(new FakeBuyable('1', 1000)))->toBeTrue();
+    expect(
+        Reach::takesDiscount(new FakeUndiscountedBuyable('2', 500))
+    )->toBeFalse();
+
+    // Per coupon when there is one, in general without.
+    expect(Reach::takesDiscount($voucher, Coupon::fixed(1000)))->toBeTrue();
+    expect(Reach::takesDiscount($voucher, Coupon::percentage(10)))->toBeFalse();
+    expect(Reach::takesDiscount($voucher))->toBeFalse();
+});
