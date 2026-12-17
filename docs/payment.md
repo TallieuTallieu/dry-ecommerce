@@ -535,15 +535,14 @@ interface TestModeInterface
 The package never asks it: an order paid in test mode is recorded, reads
 `paid` and fires `Paid` like any other. What a test order is, is the
 shop's. A shop that wants to mark its own asks the gateway each time it
-starts a payment, and stores the answer on the order itself:
+starts a payment, and keeps the answer where it chooses:
 
 ```php
 use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\Contracts\TestModeInterface;
 
 $gateway = $app->get(PaymentInterface::class);
-$order->is_test =
-    $gateway instanceof TestModeInterface && $gateway->isTestMode(); // your column
+$inTestMode = $gateway instanceof TestModeInterface && $gateway->isTestMode();
 ```
 
 - **It says how the gateway runs now.** It knows nothing of an order paid
