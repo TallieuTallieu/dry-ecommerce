@@ -270,7 +270,8 @@ die with the cart instead of leaking into the next visitor's order.
 
 Nothing about the freeze path changed: placing still reads the method's
 required attributes through `getAttribute()` and copies them onto the order.
-`SessionAttributeStorage` still exists for a shop that binds it back.
+`SessionAttributeStorage` still exists for a shop that binds it back; like
+`SessionCartStorage`, it reads its `SESSION_KEY` through `static::`.
 
 ## The storage contract
 

@@ -89,7 +89,7 @@ the balance, and dispatches `Canceled`:
   nothing and has nothing to cancel; so does an empty state, which reads as
   a draft. A state word of the project's own reads as placed and cancels.
 - **One write.** The state and the balance land in one
-  `UPDATE … SET state, balance … WHERE state NOT IN ('', 'draft', 'canceled')`,
+  `UPDATE … SET state, balance, updated … WHERE state NOT IN ('', 'draft', 'canceled')`,
   never through `save()`: a canceled order never still owes its total, and a
   webhook's newer status is never put back. Do not `save()` a copy of the
   order loaded before the cancel either: it would put `placed` back.

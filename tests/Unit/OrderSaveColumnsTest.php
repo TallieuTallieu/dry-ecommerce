@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 use Tests\Support\ColumnWritingOrder;
+use Tests\Support\FakeFulfillment;
 use Tnt\Ecommerce\Contracts\CustomerInterface;
 use Tnt\Ecommerce\Model\Customer;
 
@@ -125,3 +126,51 @@ it('refuses a name that is not a plain column, or the id', function (
     'a qualified name' => ['ecommerce_order.total'],
     'nothing' => [''],
 ]);
+
+it('sets the customer by writing its column alone', function (): void {
+    $customer = new Customer();
+    $customer->id = 31;
+
+    $order = new ColumnWritingOrder();
+    $order->id = 4;
+
+    $order->setCustomer($customer);
+
+    expect($order->writes[0][0])->toBe(
+        'UPDATE `ecommerce_order` SET `customer` = ?, `updated` = ?' .
+            ' WHERE `id` = ?'
+    );
+    expect($order->writes[0][1][0])->toBe(31);
+    expect($order->inserts)->toBe(0);
+});
+
+it('sets the fulfillment by writing its column alone', function (): void {
+    $order = new ColumnWritingOrder();
+    $order->id = 4;
+
+    $order->setFulfillment(new FakeFulfillment('post', 475));
+
+    expect($order->writes[0][0])->toBe(
+        'UPDATE `ecommerce_order` SET `fulfillment_method` = ?, `updated` = ?' .
+            ' WHERE `id` = ?'
+    );
+    expect($order->writes[0][1][0])->toBe('post');
+    expect($order->inserts)->toBe(0);
+});
+
+it(
+    'inserts an order never saved when its customer or fulfillment is set',
+    function (): void {
+        $customer = new Customer();
+        $customer->id = 31;
+
+        $order = new ColumnWritingOrder();
+        $order->setCustomer($customer);
+
+        $fresh = new ColumnWritingOrder();
+        $fresh->setFulfillment(new FakeFulfillment('post', 475));
+
+        expect([$order->inserts, $fresh->inserts])->toBe([1, 1]);
+        expect([$order->writes, $fresh->writes])->toBe([[], []]);
+    }
+);

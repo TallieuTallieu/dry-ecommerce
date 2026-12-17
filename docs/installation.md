@@ -321,20 +321,29 @@ $cart->getTax(); // cents — 0 unless the buyable is Taxable
 ```
 
 Outside a web request — a console command, a test — the session-backed defaults
-have nothing to key on. Build the cart by hand instead:
+have nothing to key on. [`Cart::inMemory()`](cart.md#a-cart-in-memory) gives a
+cart kept in memory, with the configured user resolver. With
+`ecommerce.user_resolver` set to `AccountsUserResolver`, build the cart by hand
+instead:
 
 ```php
+use Tnt\Ecommerce\Account\GuestUserResolver;
 use Tnt\Ecommerce\Cart\Cart;
 use Tnt\Ecommerce\Cart\InMemoryCartStorage;
-use Tnt\Ecommerce\Account\GuestUserResolver;
-use Tnt\Ecommerce\Tax\TaxPolicy;
+use Tnt\Ecommerce\Contracts\PaymentInterface;
+use Tnt\Ecommerce\Contracts\RedirectorInterface;
+use Tnt\Ecommerce\Contracts\ShopInterface;
+use Tnt\Ecommerce\Payment\PaymentLedger;
 use Tnt\Ecommerce\Tax\PriceConvention;
+use Tnt\Ecommerce\Tax\TaxPolicy;
 
 $cart = new Cart(
     $app->get(ShopInterface::class),
     new InMemoryCartStorage(),
     $app->get(PaymentInterface::class),
     new GuestUserResolver(),
+    $app->get(PaymentLedger::class),
+    $app->get(RedirectorInterface::class),
     new TaxPolicy(PriceConvention::Inclusive, 0)
 );
 ```
