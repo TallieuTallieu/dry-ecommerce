@@ -35,7 +35,7 @@ class SessionAttributeStorage implements AttributeStorageInterface
      */
     private function all(): array
     {
-        $attributes = $this->session->get(self::SESSION_KEY);
+        $attributes = $this->session->get(static::SESSION_KEY);
 
         return is_array($attributes) ? $attributes : [];
     }
@@ -59,7 +59,7 @@ class SessionAttributeStorage implements AttributeStorageInterface
         $attributes = $this->all();
         $attributes[$name] = $value;
 
-        $this->session->set(self::SESSION_KEY, $attributes);
+        $this->session->set(static::SESSION_KEY, $attributes);
         $this->session->save();
     }
 

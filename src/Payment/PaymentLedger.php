@@ -50,7 +50,8 @@ class PaymentLedger
 
     /**
      * @param DispatcherInterface $dispatcher
-     * @param ClockInterface|null $clock What now is for an entry's `created`.
+     * @param ClockInterface|null $clock What now is for an entry's `created`
+     *                                    and the order's `updated`.
      * @param PaymentInterface|null $payment The shop's gateway, asked to
      *                                       withdraw an attempt
      *                                       {@see abandon()} ends.
@@ -742,8 +743,8 @@ class PaymentLedger
 
     /**
      * Move `payment_status` from what this request read to $to, unless another
-     * request moved it first. The ledger's other write, and a test seam like
-     * {@see write()}.
+     * request moved it first, and set `updated` from the ledger's clock. The
+     * ledger's other write, and a test seam like {@see write()}.
      *
      * @param Order $order
      * @param string|null $from
@@ -755,17 +756,20 @@ class PaymentLedger
         return Connection::get()->update_query(
             'UPDATE `' .
                 Order::get_full_table_name() .
-                '` SET payment_status = ? WHERE id = ? AND payment_status <=> ?',
+                '` SET payment_status = ?, updated = ? WHERE id = ?' .
+                ' AND payment_status <=> ?',
             $to,
+            $this->clock->now()->getTimestamp(),
             (int) $order->id,
             $from
         ) === 1;
     }
 
     /**
-     * Write `balance` alone rather than save() the whole row: a webhook's copy
-     * of the order would otherwise put back every column staff changed since
-     * it loaded. A test seam like {@see write()}.
+     * Write `balance`, and `updated` from the ledger's clock, rather than save()
+     * the whole row: a webhook's copy of the order would otherwise put back
+     * every column staff changed since it loaded. A test seam like
+     * {@see write()}.
      *
      * @param Order $order
      * @param int $balance
@@ -776,14 +780,16 @@ class PaymentLedger
         Connection::get()->update_query(
             'UPDATE `' .
                 Order::get_full_table_name() .
-                '` SET balance = ? WHERE id = ?',
+                '` SET balance = ?, updated = ? WHERE id = ?',
             $balance,
+            $this->clock->now()->getTimestamp(),
             (int) $order->id
         );
     }
 
     /**
-     * Write the state canceled and the balance together, only while the row
+     * Write the state canceled and the balance together, `updated` from the
+     * ledger's clock with them, only while the row
      * is placed — neither canceled nor a draft, '' being a draft too; a
      * project's own word counts as placed — the same compare-and-set as
      * {@see moveStatus()}, so of two requests canceling the same order only
@@ -799,10 +805,11 @@ class PaymentLedger
         return Connection::get()->update_query(
             'UPDATE `' .
                 Order::get_full_table_name() .
-                '` SET state = ?, balance = ? WHERE id = ?' .
+                '` SET state = ?, balance = ?, updated = ? WHERE id = ?' .
                 ' AND state NOT IN (?, ?, ?)',
             OrderState::Canceled->value,
             $balance,
+            $this->clock->now()->getTimestamp(),
             (int) $order->id,
             '',
             OrderState::Draft->value,

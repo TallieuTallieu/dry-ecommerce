@@ -309,7 +309,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
     public function setCustomer(CustomerInterface $customer)
     {
         $this->customer = $customer;
-        $this->save();
+        $this->saveColumns('customer');
     }
 
     /**
@@ -510,7 +510,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
     public function setFulfillment(FulfillmentInterface $fulfillmentMethod)
     {
         $this->fulfillment_method = $fulfillmentMethod->getId();
-        $this->save();
+        $this->saveColumns('fulfillment_method');
     }
 
     /**

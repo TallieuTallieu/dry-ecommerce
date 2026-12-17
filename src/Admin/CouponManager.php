@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tnt\Ecommerce\Admin;
 
+use DateTimeImmutable;
 use dry\admin\component\Conditional;
 use dry\admin\component\DateEdit;
 use dry\admin\component\EntryGrid;
@@ -27,6 +28,7 @@ use dry\orm\Index;
 use dry\orm\Manager;
 use dry\orm\paginate\Paginator;
 use dry\orm\sort\StaticSorter;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Discount\CouponType;
 use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Money;
@@ -123,7 +125,7 @@ class CouponManager extends Manager
                     TextEntry::create('code')
                         ->set_label('Code')
                         ->set_copyable(),
-                ]),
+                ])->set_columns(1),
                 ...self::limits(),
                 Conditional::create()->add($isPercentage, [self::maxUses()]),
                 IntegerEdit::create('uses')->set_label('Uses')->set_disabled(),
@@ -221,7 +223,7 @@ class CouponManager extends Manager
     }
 
     /**
-     * The days the coupon applies on, or `always`.
+     * The days the coupon applies on, in the shop's timezone, or `always`.
      *
      * @param Coupon $coupon
      * @return string
@@ -236,14 +238,27 @@ class CouponManager extends Manager
         }
 
         if ($ends === null) {
-            return 'from ' . date('d/m/Y', (int) $starts);
+            return 'from ' . self::day((int) $starts);
         }
 
         if ($starts === null) {
-            return 'until ' . date('d/m/Y', $ends);
+            return 'until ' . self::day($ends);
         }
 
-        return date('d/m/Y', $starts) . ' – ' . date('d/m/Y', $ends);
+        return self::day($starts) . ' – ' . self::day($ends);
+    }
+
+    /**
+     * The day a timestamp falls on in the shop's timezone, as `d/m/Y`.
+     *
+     * @param int $timestamp
+     * @return string
+     */
+    private static function day(int $timestamp): string
+    {
+        return (new DateTimeImmutable('@' . $timestamp))
+            ->setTimezone(Clock::timezone())
+            ->format('d/m/Y');
     }
 
     /**
