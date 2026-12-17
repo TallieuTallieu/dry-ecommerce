@@ -12,6 +12,7 @@ return [
     'ecommerce_provider_mollie' => 'Mollie',
     'ecommerce_provider_coupon' => 'Kortingsbon',
     'ecommerce_provider_null' => 'Geen betaalprovider',
+    'ecommerce_provider_voucher' => 'Waardebon',
 
     // Ledger entry kinds, by EntryKind. %s is the provider.
     'ecommerce_entry_kind_attempt_started' => 'Poging gestart',
@@ -25,6 +26,7 @@ return [
     'ecommerce_entry_kind_unknown_payment' => 'Onbekende betalings-id',
     'ecommerce_entry_kind_credited' => 'Gecrediteerd',
     'ecommerce_entry_kind_attempt_abandoned' => 'Poging stopgezet',
+    'ecommerce_entry_kind_capture_reversed' => 'Ontvangst teruggedraaid',
 
     // Payment statuses, by PaymentStatus.
     'ecommerce_payment_status_pending' => 'In afwachting',
@@ -107,4 +109,5 @@ return [
     'ecommerce_ledger_step_unknown_payment' => 'onbekende betalings-id',
     'ecommerce_ledger_step_credited' => 'gecrediteerd',
     'ecommerce_ledger_step_attempt_abandoned' => 'stopgezet',
+    'ecommerce_ledger_step_capture_reversed' => 'teruggegeven',
 ];

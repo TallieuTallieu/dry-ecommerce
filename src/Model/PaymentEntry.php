@@ -24,6 +24,7 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
  * @property string|null $reference
  * @property string|null $method
  * @property string|null $card_label
+ * @property int|null $coupon
  */
 class PaymentEntry extends Model
 {
@@ -85,6 +86,17 @@ class PaymentEntry extends Model
     public function getCardLabel(): ?string
     {
         return self::word($this->card_label);
+    }
+
+    /**
+     * The voucher's coupon id on an entry under the `voucher` provider — a
+     * take, or its give-back — else null.
+     *
+     * @return int|null
+     */
+    public function getCouponId(): ?int
+    {
+        return $this->coupon === null ? null : (int) $this->coupon;
     }
 
     /**

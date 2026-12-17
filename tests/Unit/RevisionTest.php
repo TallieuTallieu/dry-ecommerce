@@ -28,6 +28,7 @@ use Tests\Support\CapturingAddBalanceToOrderTable;
 use Tests\Support\CapturingAddBoxToAddresses;
 use Tests\Support\CapturingAddCanceledAtToOrderTable;
 use Tests\Support\CapturingAddCartLifecycleColumns;
+use Tests\Support\CapturingAddCouponToPaymentEntry;
 use Tests\Support\CapturingAddFulfillmentAttributesToOrderTable;
 use Tests\Support\CapturingAddFulfillmentReductionToOrderTable;
 use Tests\Support\CapturingAddIndexesToEcommerceTables;
@@ -40,6 +41,7 @@ use Tests\Support\CapturingAddPaymentMethodToPaymentEntry;
 use Tests\Support\CapturingAddUuidToOrderTable;
 use Tests\Support\CapturingAddVariantToLineTables;
 use Tests\Support\CapturingAddVatPercentageToOrderItem;
+use Tests\Support\CapturingAddVoucherToCartTable;
 use Tests\Support\CapturingCreateAddressTable;
 use Tests\Support\CapturingDropAddressNameColumns;
 use Tests\Support\CapturingCreateCouponRedemptionTable;
@@ -1264,5 +1266,66 @@ it(
         expect($revision->statements[0])->toContain(
             'DROP COLUMN `canceled_at`'
         );
+    }
+);
+
+it(
+    'gives the cart a voucher slot that empties when its code is deleted',
+    function (): void {
+        $revision = new CapturingAddVoucherToCartTable(new QueryBuilder());
+        $revision->up();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_cart`'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD `voucher` INT(11) NULL'
+        );
+        expect($revision->statements[0])->toContain(
+            'FOREIGN KEY (`voucher`) REFERENCES `ecommerce_discount_code` (`id`)' .
+                ' ON DELETE SET NULL'
+        );
+
+        $revision = new CapturingAddVoucherToCartTable(new QueryBuilder());
+        $revision->down();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'DROP FOREIGN KEY `fk_ecommerce_cart_voucher_ecommerce_discount_code_id`'
+        );
+        expect($revision->statements[0])->toContain('DROP COLUMN `voucher`');
+    }
+);
+
+it(
+    'files every voucher entry under its coupon, indexed in ledger order',
+    function (): void {
+        $revision = new CapturingAddCouponToPaymentEntry(new QueryBuilder());
+        $revision->up();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_payment_entry`'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD `coupon` INT(11) NULL'
+        );
+        expect($revision->statements[0])->toContain(
+            'FOREIGN KEY (`coupon`) REFERENCES `ecommerce_coupon` (`id`)'
+        );
+        expect($revision->statements[0])->toContain(
+            'ADD INDEX `idx_coupon_id` (`coupon`, `id`)'
+        );
+
+        $revision = new CapturingAddCouponToPaymentEntry(new QueryBuilder());
+        $revision->down();
+
+        expect($revision->statements)->toBe([
+            'ALTER TABLE `ecommerce_payment_entry`' .
+            ' DROP FOREIGN KEY `fk_ecommerce_payment_entry_coupon_ecommerce_coupon_id`,' .
+            ' DROP INDEX `idx_coupon_id`,' .
+            ' DROP COLUMN `coupon`',
+        ]);
     }
 );

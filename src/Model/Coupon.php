@@ -29,13 +29,15 @@ use Tnt\Ecommerce\Repository\DiscountCodeRepository;
 /**
  * The package's own coupon, `ecommerce_coupon`: a percentage off the lines
  * that take a discount, or a fixed amount off those lines and delivery until
- * its balance runs out. Optional dates, minimum and maximum uses. Its code
+ * its balance runs out, or a voucher: money that pays the order at placing,
+ * taking nothing off. Optional dates, minimum and maximum uses. Its code
  * lives in `ecommerce_discount_code` alone, behind the virtual `code`. See
  * docs/discounts.md#the-shipped-coupon.
  *
- * `value` is cents for a fixed coupon and hundredths of a percent for a
- * percentage one (750 is 7.5%). `balance` and `uses` belong to
- * {@see redeem()}: {@see save()} never writes them on an existing row.
+ * `value` is cents for a fixed coupon or a voucher and hundredths of a
+ * percent for a percentage one (750 is 7.5%). `balance` and `uses` belong to
+ * {@see redeem()}, a voucher's balance to the payment ledger: {@see save()}
+ * never writes them on an existing row.
  *
  * Not for subclassing: the code row always names this class, whichever
  * class saved it, so every reader loads a row as the same coupon. A shop
@@ -138,6 +140,34 @@ class Coupon extends Model implements
     }
 
     /**
+     * A voucher of this many cents, the whole of it its balance: money, not a
+     * reduction. It takes nothing off the total or the VAT base; the payment
+     * ledger takes from its balance at placing, as a capture. See
+     * docs/discounts.md#vouchers.
+     *
+     * @param int $cents
+     * @return static
+     *
+     * @throws CouponTakesNothing
+     */
+    public static function voucher(int $cents): static
+    {
+        if ($cents <= 0) {
+            throw CouponTakesNothing::of(CouponType::Voucher);
+        }
+
+        /** @phpstan-ignore new.static */
+        $coupon = new static();
+        $coupon->type = CouponType::Voucher->value;
+        $coupon->value = $cents;
+        $coupon->balance = $cents;
+        $coupon->max_uses = null;
+        $coupon->uses = 0;
+
+        return $coupon;
+    }
+
+    /**
      * A percentage as the hundredths `value` stores.
      *
      * @param int|float|string $percent
@@ -184,7 +214,7 @@ class Coupon extends Model implements
     {
         return CouponType::tryFrom((string) $this->type) ??
             throw new InvalidArgumentException(
-                'A coupon takes off a percentage or a fixed amount.'
+                'A coupon takes off a percentage or a fixed amount, or is a voucher.'
             );
     }
 
@@ -223,7 +253,18 @@ class Coupon extends Model implements
     }
 
     /**
-     * What is left on a fixed coupon, in cents; 0 for a percentage.
+     * Whether the coupon is a voucher: money, not a reduction.
+     *
+     * @return bool
+     */
+    public function isVoucher(): bool
+    {
+        return $this->type === CouponType::Voucher->value;
+    }
+
+    /**
+     * What is left on a fixed coupon or a voucher, in cents; 0 for a
+     * percentage.
      *
      * @return int
      */
@@ -319,7 +360,7 @@ class Coupon extends Model implements
         }
 
         if (
-            $this->getType() === CouponType::Fixed &&
+            $this->getType() !== CouponType::Percentage &&
             $this->getBalance() <= 0
         ) {
             return CouponRefusal::Empty;
@@ -339,7 +380,8 @@ class Coupon extends Model implements
      * For a cart: whether nothing refuses it. For an order: whether the
      * order was placed with this coupon and took something off — the quote
      * stands whatever happened to the coupon since, so the Paid reaction
-     * always reaches {@see redeem()}.
+     * always reaches {@see redeem()}. A voucher never: the ledger took its
+     * money at placing.
      *
      * @param TotalingInterface $totalingItem
      * @return bool
@@ -347,7 +389,8 @@ class Coupon extends Model implements
     public function isRedeemable(TotalingInterface $totalingItem): bool
     {
         if ($totalingItem instanceof Order) {
-            return $this->quotedOn($totalingItem) &&
+            return !$this->isVoucher() &&
+                $this->quotedOn($totalingItem) &&
                 $totalingItem->getReduction() > 0;
         }
 
@@ -358,12 +401,17 @@ class Coupon extends Model implements
      * For a cart: a percentage of the lines that take a discount, rounded
      * once; or a fixed amount, up to its balance, off those lines and
      * delivery. For an order placed with this coupon: what the order froze.
+     * A voucher takes off nothing: it pays.
      *
      * @param TotalingInterface $totalingItem
      * @return int Cents.
      */
     public function getReduction(TotalingInterface $totalingItem): int
     {
+        if ($this->isVoucher()) {
+            return 0;
+        }
+
         if ($totalingItem instanceof Order) {
             return $this->quotedOn($totalingItem)
                 ? max(0, $totalingItem->getReduction())
@@ -402,7 +450,11 @@ class Coupon extends Model implements
      */
     public function redeem(Order $order)
     {
-        if ($this->id === null || !$this->quotedOn($order)) {
+        if (
+            $this->id === null ||
+            $this->isVoucher() ||
+            !$this->quotedOn($order)
+        ) {
             return;
         }
 
@@ -570,13 +622,13 @@ class Coupon extends Model implements
      */
     public function get_amount(): string
     {
-        return $this->type === CouponType::Fixed->value
+        return $this->type === CouponType::Fixed->value || $this->isVoucher()
             ? Money::toDecimal($this->getValue())
             : '';
     }
 
     /**
-     * Read on save, and only for a fixed coupon.
+     * Read on save, and only for a fixed coupon or a voucher.
      *
      * @param mixed $amount Euros, `12.50` or `12,50`.
      * @return void
@@ -991,7 +1043,7 @@ class Coupon extends Model implements
             $this->value = self::hundredths($percent);
         }
 
-        if ($type === CouponType::Fixed && $amount !== '') {
+        if ($type !== CouponType::Percentage && $amount !== '') {
             $this->value = self::cents($amount, 'amount');
         }
 
@@ -1005,7 +1057,7 @@ class Coupon extends Model implements
         if ($isNew) {
             $this->uses = $this->getUses();
 
-            if ($type === CouponType::Fixed && $this->balance === null) {
+            if ($type !== CouponType::Percentage && $this->balance === null) {
                 $this->balance = $this->getValue();
             }
 

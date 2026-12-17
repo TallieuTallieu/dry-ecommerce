@@ -44,6 +44,7 @@ use Tnt\Ecommerce\Revisions\AddBalanceToOrderTable;
 use Tnt\Ecommerce\Revisions\AddBoxToAddresses;
 use Tnt\Ecommerce\Revisions\AddCanceledAtToOrderTable;
 use Tnt\Ecommerce\Revisions\AddCartLifecycleColumns;
+use Tnt\Ecommerce\Revisions\AddCouponToPaymentEntry;
 use Tnt\Ecommerce\Revisions\AddFulfillmentAttributesToOrderTable;
 use Tnt\Ecommerce\Revisions\AddFulfillmentReductionToOrderTable;
 use Tnt\Ecommerce\Revisions\AddIndexesToEcommerceTables;
@@ -56,6 +57,7 @@ use Tnt\Ecommerce\Revisions\AddPaymentMethodToPaymentEntry;
 use Tnt\Ecommerce\Revisions\AddUuidToOrderTable;
 use Tnt\Ecommerce\Revisions\AddVariantToLineTables;
 use Tnt\Ecommerce\Revisions\AddVatPercentageToOrderItem;
+use Tnt\Ecommerce\Revisions\AddVoucherToCartTable;
 use Tnt\Ecommerce\Revisions\CreateAddressTable;
 use Tnt\Ecommerce\Revisions\CreateCartItemTable;
 use Tnt\Ecommerce\Revisions\CreateCartTable;
@@ -140,6 +142,8 @@ class EcommerceServiceProvider extends ServiceProvider
                 MakeOrderBalanceNotNull::class,
                 AddOrderDetailColumns::class,
                 AddCanceledAtToOrderTable::class,
+                AddVoucherToCartTable::class,
+                AddCouponToPaymentEntry::class,
             ]);
 
             /** @var MigrationManager $manager */

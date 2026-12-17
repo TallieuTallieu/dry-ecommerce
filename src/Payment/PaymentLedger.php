@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Payment;
 
 use dry\db\Connection;
+use dry\db\DuplicateEntryException;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Psr\Clock\ClockInterface;
 use Throwable;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Clock\HeldClock;
+use Tnt\Ecommerce\Discount\CouponType;
 use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\Events\OrderEvents;
@@ -25,6 +27,7 @@ use Tnt\Ecommerce\Events\Order\PaymentExpired;
 use Tnt\Ecommerce\Events\Order\PaymentFailed;
 use Tnt\Ecommerce\Events\Order\PaymentPartiallyRefunded;
 use Tnt\Ecommerce\Events\Order\PaymentRefunded;
+use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\NotPlaced;
@@ -44,6 +47,12 @@ class PaymentLedger
      * ({@see receive()}).
      */
     public const PROVIDER_MANUAL = 'manual';
+
+    /**
+     * The provider a voucher's take is filed under ({@see takeVoucher()}),
+     * and the method its capture carries.
+     */
+    public const PROVIDER_VOUCHER = 'voucher';
 
     private OrderEvents $events;
 
@@ -422,6 +431,12 @@ class PaymentLedger
                 $this->apply($order, $provider, $report);
 
                 if (!$order->hasPaymentUnderWay()) {
+                    // Ended without money: what a voucher paid toward it
+                    // goes back. Paid meanwhile, the voucher's take stands.
+                    if ($order->getAttemptStatus()?->cameToNothing() === true) {
+                        $this->giveBackVouchers($order, $paymentId);
+                    }
+
                     return;
                 }
             }
@@ -434,6 +449,131 @@ class PaymentLedger
                     EntryKind::AttemptAbandoned
                 )
             );
+
+            // Recomputes.
+            $this->giveBackVouchers($order, $paymentId);
+        });
+    }
+
+    /**
+     * Pay what a voucher can of a placed order, as {@see
+     * \Tnt\Ecommerce\Cart\Cart::place()} does after Created and before
+     * pay(): take up to the order's balance — never more than its total —
+     * off the voucher's balance in one statement, so two orders paying with
+     * one voucher at once never spend more than it holds, and book what it
+     * took as a capture under {@see PROVIDER_VOUCHER}, method `voucher`, the
+     * coupon on the entry. Then recompute: a take that covers the order pays
+     * it, and dispatches Paid; a partial one leaves it pending for the
+     * gateway to charge the rest ({@see Order::getOutstanding()}). See
+     * docs/payment.md#vouchers.
+     *
+     * @param Order $order
+     * @param Coupon $voucher
+     * @return PaymentReport|null What the voucher paid, as a settled report
+     *                            under its own reference; null when it paid
+     *                            nothing (not a voucher, empty, nothing due).
+     *
+     * @throws \Random\RandomException If the system has no secure randomness.
+     */
+    public function takeVoucher(Order $order, Coupon $voucher): ?PaymentReport
+    {
+        return $this->holding(function () use (
+            $order,
+            $voucher
+        ): ?PaymentReport {
+            $order->forgetPaymentEntries();
+
+            $due = min($order->getTotal(), $order->balanceFromEntries());
+
+            if (!$voucher->isVoucher() || $voucher->id === null || $due <= 0) {
+                return null;
+            }
+
+            $coupon = (int) $voucher->id;
+            $taken = $this->takeBalance($coupon, $due);
+
+            if ($taken <= 0) {
+                return null;
+            }
+
+            $reference =
+                self::PROVIDER_VOUCHER . '_' . bin2hex(random_bytes(8));
+
+            $entry = $this->entry(
+                $order,
+                self::PROVIDER_VOUCHER,
+                $reference,
+                EntryKind::Captured
+            );
+            $entry->amount = $taken;
+            $entry->reference = $reference;
+            $entry->method = self::PROVIDER_VOUCHER;
+            $entry->coupon = $coupon;
+
+            try {
+                $this->write($entry);
+            } catch (Throwable $thrown) {
+                // Not booked, so not taken.
+                $this->restoreBalance($coupon, $taken);
+
+                throw $thrown;
+            }
+
+            $this->announce($order, $entry);
+            $this->recompute($order);
+
+            return new PaymentReport(
+                $reference,
+                PaymentStatus::Paid,
+                [new Movement(EntryKind::Captured, $reference, $taken)],
+                self::PROVIDER_VOUCHER
+            );
+        });
+    }
+
+    /**
+     * Give back what a voucher paid toward an attempt that will not be paid:
+     * every take of the order paired with it — booked after the attempt
+     * before it started, up to its own start — not given back yet. With no
+     * $paymentId, the takes after the order's last attempt started: a
+     * placement whose pay() threw. Each give-back writes a `capture_reversed`
+     * under the take's reference first, and only the call whose entry was
+     * written puts the money back on the voucher, so a take goes back once.
+     * Then recompute. See docs/payment.md#vouchers.
+     *
+     * @param Order $order
+     * @param string|null $paymentId The attempt the voucher paid toward.
+     * @return void
+     */
+    public function giveBackVouchers(
+        Order $order,
+        ?string $paymentId = null
+    ): void {
+        $this->holding(function () use ($order, $paymentId): void {
+            $order->forgetPaymentEntries();
+
+            foreach ($this->takesFor($order, $paymentId) as $take) {
+                $entry = $this->entry(
+                    $order,
+                    self::PROVIDER_VOUCHER,
+                    $take->payment_id,
+                    EntryKind::CaptureReversed
+                );
+                $entry->amount = $take->getAmount();
+                $entry->reference = $take->reference;
+                $entry->coupon = $take->getCouponId();
+
+                try {
+                    $this->write($entry);
+                } catch (DuplicateEntryException) {
+                    // Another request gave it back first.
+                    continue;
+                }
+
+                if ($entry->coupon !== null) {
+                    $this->restoreBalance($entry->coupon, $take->getAmount());
+                }
+            }
 
             $this->recompute($order);
         });
@@ -736,19 +876,23 @@ class PaymentLedger
 
         $attempt = $order->getAttemptStatus();
 
+        // A voucher's take short of the total is no payment: the gateway
+        // charges the rest, before or after its attempt starts.
+        $paidFor = $order->isPaidForBesidesVouchers();
+
         // A re-placed order awaiting payment, or a fresh attempt: the old
         // attempts' money does not describe it. Once somebody paid for it, a
         // later attempt (a top-up) or report does not take it back.
-        if ($attempt !== null && !$order->isPaidFor()) {
+        if ($attempt !== null && !$paidFor) {
             return $attempt;
         }
 
-        if (!$order->hasCapture()) {
-            return PaymentStatus::Pending;
-        }
-
-        if (!$order->isPaidFor()) {
-            return PaymentStatus::Refunded;
+        if (!$paidFor) {
+            // Money captured and every cent of it returned; else nothing
+            // captured, or a voucher's take alone.
+            return $order->hasCapture() && $order->getReturned() > 0
+                ? PaymentStatus::Refunded
+                : PaymentStatus::Pending;
         }
 
         return $order->getReturned() > 0
@@ -877,6 +1021,52 @@ class PaymentLedger
     }
 
     /**
+     * A voucher's takes on the order paired with an attempt, not given back:
+     * those booked after the attempt before it started, up to its own start;
+     * with no attempt named, those after the last one started.
+     *
+     * @param Order $order
+     * @param string|null $paymentId
+     * @return list<PaymentEntry>
+     */
+    private function takesFor(Order $order, ?string $paymentId): array
+    {
+        $takes = [];
+
+        foreach ($order->getPaymentEntries() as $entry) {
+            if ($entry->kind === EntryKind::AttemptStarted->value) {
+                if ($paymentId !== null && $entry->payment_id === $paymentId) {
+                    break;
+                }
+
+                $takes = [];
+
+                continue;
+            }
+
+            if (
+                $entry->provider === self::PROVIDER_VOUCHER &&
+                $entry->kind === EntryKind::Captured->value
+            ) {
+                $takes[] = $entry;
+            }
+        }
+
+        $captures = $order->getCaptures();
+
+        return array_values(
+            array_filter(
+                $takes,
+                static fn(PaymentEntry $take): bool => in_array(
+                    $take,
+                    $captures,
+                    true
+                )
+            )
+        );
+    }
+
+    /**
      * The provider an attempt was started under, else the gateway's: an
      * order paid before the ledger has no entry to say.
      *
@@ -995,6 +1185,59 @@ class PaymentLedger
             OrderState::Draft->value,
             OrderState::Canceled->value
         ) === 1;
+    }
+
+    /**
+     * Take up to $amount off a voucher's balance in one statement, never
+     * below 0, and answer what it took: LEAST() against the balance as the
+     * row holds it, so two takes at once never spend more than it has, and
+     * LAST_INSERT_ID(expr) hands the figure back to this connection alone. A
+     * test seam like {@see write()}.
+     *
+     * @param int $coupon
+     * @param int $amount Cents, above 0.
+     * @return int Cents taken; 0 when the row is gone, empty or no voucher.
+     */
+    protected function takeBalance(int $coupon, int $amount): int
+    {
+        $connection = Connection::get();
+        $statement = $connection->prepare(
+            'UPDATE `ecommerce_coupon`' .
+                ' SET `balance` = `balance` - LAST_INSERT_ID(LEAST(`balance`, ?))' .
+                ' WHERE `id` = ? AND `type` = ? AND `balance` > 0'
+        );
+        $type = CouponType::Voucher->value;
+        $statement->bind_param('iis', $amount, $coupon, $type);
+
+        if (!$statement->execute()) {
+            throw new \RuntimeException($statement->error);
+        }
+
+        // Checked first: an UPDATE that matched nothing leaves an earlier
+        // insert's id behind.
+        if ($statement->affected_rows !== 1) {
+            return 0;
+        }
+
+        $taken = $connection->query_field('SELECT LAST_INSERT_ID()');
+
+        return is_numeric($taken) ? (int) $taken : 0;
+    }
+
+    /**
+     * Put cents back on a voucher's balance. A test seam like {@see write()}.
+     *
+     * @param int $coupon
+     * @param int $amount
+     * @return void
+     */
+    protected function restoreBalance(int $coupon, int $amount): void
+    {
+        Connection::get()->update_query(
+            'UPDATE `ecommerce_coupon` SET `balance` = `balance` + ? WHERE `id` = ?',
+            $amount,
+            $coupon
+        );
     }
 
     /**

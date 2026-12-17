@@ -15,6 +15,7 @@ declare(strict_types=1);
  * Everything keeps to memory through InMemoryOrder and InMemoryPaymentLedger.
  */
 
+use dry\db\DuplicateEntryException;
 use Oak\Dispatcher\Dispatcher;
 use Tests\Support\FakeBuyable;
 use Tests\Support\FakeCartRelease;
@@ -504,7 +505,7 @@ it(
                 new Movement(EntryKind::Captured, 'cap_2', 4000),
                 new Movement(EntryKind::Captured, 'cap_1', 6000),
             ])
-        )->toThrow(LogicException::class);
+        )->toThrow(DuplicateEntryException::class);
 
         expect(heardNames($heard))->toBe(['MoneyReceived']);
         expect(

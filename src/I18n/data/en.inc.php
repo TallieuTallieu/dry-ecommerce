@@ -13,6 +13,7 @@ return [
     'ecommerce_provider_mollie' => 'Mollie',
     'ecommerce_provider_coupon' => 'Coupon',
     'ecommerce_provider_null' => 'No payment provider',
+    'ecommerce_provider_voucher' => 'Voucher',
 
     // Ledger entry kinds, by EntryKind. %s is the provider.
     'ecommerce_entry_kind_attempt_started' => 'Attempt started',
@@ -25,6 +26,7 @@ return [
     'ecommerce_entry_kind_unknown_payment' => 'Unknown payment id',
     'ecommerce_entry_kind_credited' => 'Credited',
     'ecommerce_entry_kind_attempt_abandoned' => 'Attempt abandoned',
+    'ecommerce_entry_kind_capture_reversed' => 'Receipt reversed',
 
     // Payment statuses, by PaymentStatus.
     'ecommerce_payment_status_pending' => 'Pending',
@@ -104,4 +106,5 @@ return [
     'ecommerce_ledger_step_unknown_payment' => 'unknown payment id',
     'ecommerce_ledger_step_credited' => 'credited',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandoned',
+    'ecommerce_ledger_step_capture_reversed' => 'given back',
 ];

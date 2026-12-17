@@ -11,6 +11,7 @@ use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
 use Tnt\Ecommerce\Contracts\CartStorageInterface;
+use Tnt\Ecommerce\Contracts\HoldsVoucherInterface;
 use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\CartItem;
 use Tnt\Ecommerce\Model\DiscountCode;
@@ -23,7 +24,9 @@ use Tnt\Ecommerce\Repository\CartItemRepository;
  * each answer their own way. A row is written only when something is actually
  * put in the cart. See docs/cart.md.
  */
-abstract class DatabaseCartStorage implements CartStorageInterface
+abstract class DatabaseCartStorage implements
+    CartStorageInterface,
+    HoldsVoucherInterface
 {
     protected ?CartModel $cart = null;
 
@@ -436,6 +439,26 @@ abstract class DatabaseCartStorage implements CartStorageInterface
     {
         $cart = $this->cart();
         $cart->discount = $discount;
+
+        $this->touch($cart);
+    }
+
+    /**
+     * @return DiscountCode|null
+     */
+    public function getVoucher(): ?DiscountCode
+    {
+        return $this->existingCart()?->voucher;
+    }
+
+    /**
+     * @param DiscountCode|null $voucher
+     * @return void
+     */
+    public function setVoucher(?DiscountCode $voucher): void
+    {
+        $cart = $this->cart();
+        $cart->voucher = $voucher;
 
         $this->touch($cart);
     }

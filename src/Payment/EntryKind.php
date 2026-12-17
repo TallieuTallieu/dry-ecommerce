@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Payment;
 
 /**
- * What one payment ledger entry records. Six kinds move money, the other
+ * What one payment ledger entry records. Seven kinds move money, the other
  * four record what happened around it. See docs/payment.md.
  */
 enum EntryKind: string
@@ -65,6 +65,12 @@ enum EntryKind: string
     case AttemptAbandoned = 'attempt_abandoned';
 
     /**
+     * A capture was undone: the money never counted. A voucher's take given
+     * back, under the take's own reference, so it is given back once only.
+     */
+    case CaptureReversed = 'capture_reversed';
+
+    /**
      * Whether an entry of this kind carries an amount.
      *
      * @return bool
@@ -77,7 +83,8 @@ enum EntryKind: string
             self::RefundReversed,
             self::Chargeback,
             self::ChargebackReversed,
-            self::Credited
+            self::Credited,
+            self::CaptureReversed
                 => true,
             default => false,
         };
@@ -93,6 +100,7 @@ enum EntryKind: string
         return match ($this) {
             self::RefundReversed => self::Refunded,
             self::ChargebackReversed => self::Chargeback,
+            self::CaptureReversed => self::Captured,
             default => null,
         };
     }

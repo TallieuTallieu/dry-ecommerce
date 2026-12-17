@@ -5,7 +5,8 @@ behind it. They are separate because the rule decides what comes off and the
 code only names it — and because a shop may bring its own rule.
 
 The package ships one rule of its own, `Tnt\Ecommerce\Model\Coupon`: a
-percentage off, or a fixed amount off until its balance is spent. A shop that
+percentage off, or a fixed amount off until its balance is spent, or a
+[voucher](#vouchers), money that pays rather than takes off. A shop that
 needs something else implements `CouponInterface` on a model of its own; the
 cart treats both the same.
 
@@ -57,9 +58,9 @@ rules implements `CouponInterface` on its own model (see
 
 | Column     | Holds                                                                                                                                   |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`     | `percentage` or `fixed` — `Tnt\Ecommerce\Discount\CouponType`.                                                                          |
-| `value`    | Cents for a fixed coupon; **hundredths of a percent** for a percentage one (`750` is 7.5%).                                             |
-| `balance`  | Cents left on a fixed coupon. Starts at `value`; only redemption writes it.                                                             |
+| `type`     | `percentage`, `fixed` or `voucher` — `Tnt\Ecommerce\Discount\CouponType`.                                                               |
+| `value`    | Cents for a fixed coupon or a voucher; **hundredths of a percent** for a percentage one (`750` is 7.5%).                                |
+| `balance`  | Cents left on a fixed coupon or a voucher. Starts at `value`; only redemption, or the ledger for a voucher, writes it.                  |
 | `starts`   | Unix time it starts applying, or `NULL`.                                                                                                |
 | `ends`     | Unix time it stops — 23:59:59 of the chosen day, in the shop's [timezone](installation.md#configuration) — or `NULL`: it never expires. |
 | `minimum`  | Cents the lines that take a discount must come to, or `NULL`.                                                                           |
@@ -82,6 +83,8 @@ echo $gift->code; // e.g. 7KQ2M9XA
 A **percentage** coupon defaults to one use: the common case is a code handed
 to one customer. A **fixed** coupon has no limit on uses — it is spent when its
 balance is, across as many orders as that takes.
+
+A **voucher** has no limit on uses either; see [Vouchers](#vouchers).
 
 A percentage is entered as `7,5` or `7.5`, at most two decimals, between 0.01
 and 100; anything else raises `Tnt\Ecommerce\NotAPercentage`. It is stored as
@@ -418,6 +421,67 @@ is a bare `START TRANSACTION`, which would commit the project's. `run()`
 throws inside a transaction (MySQL won't change the isolation level there), so
 never call it inside your own; lock with `OrderRepository::lock()` there. Each step here is one statement that is safe on its own.
 
+## Vouchers
+
+A voucher is a code worth money: a gift card, a refund handed out as a code.
+It is the shipped coupon with type `voucher`:
+
+```php
+$gift = Coupon::voucher(5000); // €50 balance, unlimited uses
+$gift->save(); // gets a code like any coupon
+```
+
+It is **no reduction**. It takes nothing off the total or the VAT base:
+`getReduction()` answers 0, so the order's total, tax and `reduction` are
+what they would be without it, and the `Paid` reaction never redeems it.
+Fixed and percentage coupons stay reductions, unchanged. A voucher pays:
+at placing, the [payment ledger](payment.md#vouchers) takes what it can of
+the order from its balance, as a capture.
+
+### Its own slot on the cart
+
+A cart holds one discount and one voucher beside it. `applyCode()` puts a
+voucher's code in the voucher's slot and leaves the discount in force, and
+the other way round:
+
+```php
+$cart->applyCode('SUMMER10'); // the discount
+$cart->applyCode('7KQ2M9XA'); // a voucher: its own slot
+$cart->getVoucher(); // its code row, or null
+$cart->getVoucherPayment(); // what it would pay: its balance, up to the total
+$cart->getAmountDue(); // the total less that
+$cart->removeVoucher();
+```
+
+It is refused for the same reasons as any shipped coupon (not started,
+expired, used up, `Empty` once its balance is spent, below its minimum), and
+re-checked on every read: an emptied voucher pays nothing.
+
+The slot belongs to the storage, through the optional
+`Tnt\Ecommerce\Contracts\HoldsVoucherInterface` (`getVoucher()`,
+`setVoucher()`). Every storage the package ships implements it, the row
+storages in `ecommerce_cart.voucher` (a foreign key to
+`ecommerce_discount_code`, `ON DELETE SET NULL`). A shop's own storage
+without it cannot hold a voucher: `applyCode()` throws a `LogicException`
+naming the storage for a voucher's code, and takes every other code as
+before.
+
+### Paying with it
+
+At placing, after `Created` and before `pay()`, the ledger takes up to the
+order's total off the voucher's balance and books it as a capture under the
+provider `voucher`. See [Payment](payment.md#vouchers):
+
+- **It covers the order:** no gateway is asked. The order reads `paid`,
+  `Paid` fires, and placing answers a `PaymentSettled` with the voucher's
+  report.
+- **It covers part:** the gateway charges what is still due,
+  `$order->getOutstanding()`, not the total. The order reads `pending` until
+  the gateway's money arrives.
+
+A test order is no exception: the package does not stop a voucher on one.
+A shop that wants to refuses the code in its own checkout.
+
 ## Writing your own coupon
 
 ```php
@@ -453,4 +517,5 @@ the reduction.
 - [Money](money.md) — `percentageOf()`, `apportion()`, and the rounding rule
 - [Tax](tax.md) — how a discount changes the taxable base
 - [Cart](cart.md) — `applyCode()`, `getReduction()`
+- [Payment](payment.md#vouchers) — how a voucher pays
 - [Admin](admin.md#coupons) — the coupon screen

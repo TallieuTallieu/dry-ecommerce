@@ -3,7 +3,9 @@
 namespace Tnt\Ecommerce\Cart;
 
 use Closure;
+use LogicException;
 use Psr\Clock\ClockInterface;
+use Throwable;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Clock\HeldClock;
@@ -15,6 +17,7 @@ use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Contracts\CustomerInterface;
 use Tnt\Ecommerce\Contracts\FulfillmentInterface;
 use Tnt\Ecommerce\Contracts\HasStockInterface;
+use Tnt\Ecommerce\Contracts\HoldsVoucherInterface;
 use Tnt\Ecommerce\Contracts\OrderInterface;
 use Tnt\Ecommerce\Contracts\OrderReferenceInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
@@ -31,6 +34,7 @@ use Tnt\Ecommerce\Discount\RefusedCode;
 use Tnt\Ecommerce\Events\Order\Created;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Facade\Container;
+use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\Customer;
 use Tnt\Ecommerce\Model\DiscountCode;
 use Tnt\Ecommerce\Model\Order;
@@ -38,6 +42,7 @@ use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Order\Placement;
 use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\PaymentLedger;
+use Tnt\Ecommerce\Payment\PaymentSettled;
 use Tnt\Ecommerce\Repository\DiscountCodeRepository;
 use Tnt\Ecommerce\Tax\TaxPolicy;
 
@@ -330,13 +335,17 @@ class Cart implements CartInterface, TotalingInterface
     }
 
     /**
-     * Put a typed code on the cart, or say why not. One code per cart: a code
-     * that applies replaces the one in force, a refused one leaves it, and
-     * the code in force typed again changes nothing. See
-     * docs/discounts.md#applying-one.
+     * Put a typed code on the cart, or say why not. One code per cart, and
+     * one voucher beside it: a voucher's code goes to the voucher's slot
+     * ({@see HoldsVoucherInterface}). A code that applies replaces the one in
+     * force in its slot, a refused one leaves it, and the code in force
+     * typed again changes nothing. See docs/discounts.md#applying-one.
      *
      * @param string $typed As posted — any case, spaces around it allowed.
      * @return RefusedCode|null Null when the code is on the cart.
+     *
+     * @throws LogicException For a voucher's code, when the cart's storage
+     *                        has no slot for a voucher.
      */
     public function applyCode(string $typed): ?RefusedCode
     {
@@ -347,12 +356,34 @@ class Cart implements CartInterface, TotalingInterface
         }
 
         // A stored code is normalised already — DiscountCode::save().
-        if ($this->getDiscount()?->code === $normal) {
+        if (
+            $this->getDiscount()?->code === $normal ||
+            $this->getVoucher()?->code === $normal
+        ) {
             return null;
         }
 
         $code = $this->findCode($normal);
         $refused = RefusedCode::of($code, $this);
+        $coupon = $code?->coupon;
+
+        if ($coupon instanceof Coupon && $coupon->isVoucher()) {
+            if (!($this->storage instanceof HoldsVoucherInterface)) {
+                throw new LogicException(
+                    sprintf(
+                        'The cart cannot hold a voucher: its storage, %s, does not implement %s.',
+                        get_class($this->storage),
+                        HoldsVoucherInterface::class
+                    )
+                );
+            }
+
+            if ($refused === null) {
+                $this->storage->setVoucher($code);
+            }
+
+            return $refused;
+        }
 
         if ($refused === null && $code !== null) {
             $this->storage->setDiscount($code);
@@ -419,6 +450,90 @@ class Cart implements CartInterface, TotalingInterface
         }
 
         return $this->storage->getDiscount();
+    }
+
+    /**
+     * The voucher in force, or null: re-checked on every read like the
+     * coupon, so an emptied or expired voucher pays nothing.
+     *
+     * @return Coupon|null
+     */
+    private function getVoucherCoupon(): ?Coupon
+    {
+        if (!($this->storage instanceof HoldsVoucherInterface)) {
+            return null;
+        }
+
+        $coupon = $this->storage->getVoucher()?->coupon;
+
+        if (
+            !($coupon instanceof Coupon) ||
+            !$coupon->isVoucher() ||
+            $coupon->refusal($this) !== null
+        ) {
+            return null;
+        }
+
+        return $coupon;
+    }
+
+    /**
+     * The voucher's code in force, or null. See docs/discounts.md#vouchers.
+     *
+     * @return DiscountCode|null
+     */
+    public function getVoucher(): ?DiscountCode
+    {
+        if (
+            $this->getVoucherCoupon() === null ||
+            !($this->storage instanceof HoldsVoucherInterface)
+        ) {
+            return null;
+        }
+
+        return $this->storage->getVoucher();
+    }
+
+    /**
+     * Take the voucher off the cart. A no-op without one, or without a slot
+     * for it.
+     *
+     * @return void
+     */
+    public function removeVoucher(): void
+    {
+        if ($this->storage instanceof HoldsVoucherInterface) {
+            $this->storage->setVoucher(null);
+        }
+    }
+
+    /**
+     * What the voucher in force would pay of the total, in cents: its
+     * balance, up to the total. Taken off the voucher only at placing; the
+     * total and the tax stay as they are.
+     *
+     * @return int
+     */
+    public function getVoucherPayment(): int
+    {
+        $voucher = $this->getVoucherCoupon();
+
+        if ($voucher === null) {
+            return 0;
+        }
+
+        return min($voucher->getBalance(), max(0, $this->getTotal()));
+    }
+
+    /**
+     * What is left to pay once the voucher has: the total less
+     * {@see getVoucherPayment()}, in cents.
+     *
+     * @return int
+     */
+    public function getAmountDue(): int
+    {
+        return $this->getTotal() - $this->getVoucherPayment();
     }
 
     /**
@@ -632,6 +747,17 @@ class Cart implements CartInterface, TotalingInterface
             throw AlreadyPaid::order($order);
         }
 
+        // A voucher paid toward the payment under way: abandon that payment,
+        // which gives the voucher back, before the order is frozen again and
+        // the basket's voucher pays anew.
+        if ($rePlaced && self::voucherTook($order)) {
+            $this->ledger->abandon($order);
+
+            if (!$order->isRePlaceable()) {
+                throw AlreadyPaid::order($order);
+            }
+        }
+
         if ($customer instanceof Customer) {
             $customer->linkTo($this->users->getCurrentUserId());
         }
@@ -751,12 +877,49 @@ class Cart implements CartInterface, TotalingInterface
             call_user_func($callback, $order);
         }
 
-        $outcome = $this->payment->pay($order);
+        // The voucher pays first; the gateway charges what is still due.
+        $voucher = $this->getVoucherCoupon();
+        $took =
+            $voucher === null
+                ? null
+                : $this->ledger->takeVoucher($order, $voucher);
+
+        // Paid in full by the voucher: no gateway, no attempt.
+        if ($took !== null && $order->getOutstanding() === 0) {
+            return new Placement($order, new PaymentSettled($took));
+        }
+
+        try {
+            $outcome = $this->payment->pay($order);
+        } catch (Throwable $thrown) {
+            if ($took !== null) {
+                $this->ledger->giveBackVouchers($order);
+            }
+
+            throw $thrown;
+        }
 
         // Recorded before the redirect — the shipped redirector exits.
         $this->ledger->start($order, $this->payment->provider(), $outcome);
 
         return new Placement($order, $outcome);
+    }
+
+    /**
+     * Whether a voucher's take on the order stands, not given back.
+     *
+     * @param Order $order
+     * @return bool
+     */
+    private static function voucherTook(Order $order): bool
+    {
+        foreach ($order->getCaptures() as $capture) {
+            if ($capture->provider === PaymentLedger::PROVIDER_VOUCHER) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

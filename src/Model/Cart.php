@@ -21,6 +21,7 @@ use dry\orm\relationship\HasMany;
  * @property string|int|null $fulfillment_method
  * @property string|null $fulfillment_attributes
  * @property DiscountCode|null $discount
+ * @property DiscountCode|null $voucher
  * @property-read HasMany $items
  */
 class Cart extends \dry\orm\Model
@@ -32,6 +33,7 @@ class Cart extends \dry\orm\Model
      */
     public static $special_fields = [
         'discount' => DiscountCode::class,
+        'voucher' => DiscountCode::class,
     ];
 
     /**

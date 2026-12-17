@@ -12,6 +12,7 @@ return [
     'ecommerce_provider_mollie' => 'Mollie',
     'ecommerce_provider_coupon' => 'Bon de réduction',
     'ecommerce_provider_null' => 'Aucun prestataire de paiement',
+    'ecommerce_provider_voucher' => 'Bon d’achat',
 
     // Ledger entry kinds, by EntryKind. %s is the provider.
     'ecommerce_entry_kind_attempt_started' => 'Tentative commencée',
@@ -24,6 +25,7 @@ return [
     'ecommerce_entry_kind_unknown_payment' => 'Identifiant de paiement inconnu',
     'ecommerce_entry_kind_credited' => 'Crédité',
     'ecommerce_entry_kind_attempt_abandoned' => 'Tentative abandonnée',
+    'ecommerce_entry_kind_capture_reversed' => 'Réception annulée',
 
     // Payment statuses, by PaymentStatus.
     'ecommerce_payment_status_pending' => 'En attente',
@@ -105,4 +107,5 @@ return [
         'identifiant de paiement inconnu',
     'ecommerce_ledger_step_credited' => 'crédité',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandonné',
+    'ecommerce_ledger_step_capture_reversed' => 'rendu',
 ];

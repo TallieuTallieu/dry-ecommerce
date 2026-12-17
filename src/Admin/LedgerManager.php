@@ -356,7 +356,7 @@ class LedgerManager extends Manager
 
     /**
      * The entry's amount as the shop sees it: negative where the money went
-     * back to the customer.
+     * back to the customer, or a capture was undone.
      *
      * @param PaymentEntry $entry
      * @return int
@@ -364,7 +364,10 @@ class LedgerManager extends Manager
     public static function signed(PaymentEntry $entry): int
     {
         return match (EntryKind::tryFrom($entry->kind)) {
-            EntryKind::Refunded, EntryKind::Chargeback => -$entry->getAmount(),
+            EntryKind::Refunded,
+            EntryKind::Chargeback,
+            EntryKind::CaptureReversed
+                => -$entry->getAmount(),
             default => $entry->getAmount(),
         };
     }
@@ -618,17 +621,17 @@ class LedgerManager extends Manager
     }
 
     /**
-     * Where the payment ended up: `canceled` once the shop abandoned it,
-     * until money comes in; else the status the provider reported last;
-     * with none, `received` once money came in, `credited` for a credit,
-     * else `open`.
+     * Where the payment ended up, a reversed capture read as never
+     * captured: `canceled` once the shop abandoned it, until money comes
+     * in; else the status the provider reported last; with none,
+     * `received` once money came in, `credited` for a credit, else `open`.
      *
      * @param LedgerPayment $payment
      * @return string A status's value, `received`, `credited` or `open`.
      */
     private static function outcome(LedgerPayment $payment): string
     {
-        $captured = $payment->has(EntryKind::Captured);
+        $captured = $payment->hasCapture();
 
         if (!$captured && $payment->has(EntryKind::AttemptAbandoned)) {
             return PaymentStatus::Canceled->value;

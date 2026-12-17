@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
-use LogicException;
+use dry\db\DuplicateEntryException;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentLedger;
 
 /**
- * The production ledger over its four writes: entries land in memory, and on
- * the order when it keeps its own ({@see KeepsPaymentEntries}). Holds the
+ * The production ledger over its writes: entries land in memory, and on
+ * the order when it keeps its own ({@see KeepsPaymentEntries}); a voucher's
+ * balance in {@see $voucherBalances}. Holds the
  * table's UNIQUE (`provider`, `kind`, `reference`) too, so a duplicate write
  * fails here the way it would in MySQL. `payment_status`, `balance` and `state` are
  * kept per order row, so two orders with one id are two requests on the same
@@ -51,6 +52,13 @@ final class InMemoryPaymentLedger extends PaymentLedger
     public array $states = [];
 
     /**
+     * A voucher's `balance` as `ecommerce_coupon` holds it, per coupon id.
+     *
+     * @var array<int, int>
+     */
+    public array $voucherBalances = [];
+
+    /**
      * @param PaymentEntry $entry
      * @return void
      */
@@ -63,8 +71,8 @@ final class InMemoryPaymentLedger extends PaymentLedger
                     $existing->kind === $entry->kind &&
                     $existing->reference === $entry->reference
                 ) {
-                    throw new LogicException(
-                        'Duplicate entry for UNIQUE (provider, kind, reference).'
+                    throw new DuplicateEntryException(
+                        'provider_kind_reference'
                     );
                 }
             }
@@ -140,6 +148,35 @@ final class InMemoryPaymentLedger extends PaymentLedger
         $this->balances[$row] = $balance;
 
         return true;
+    }
+
+    /**
+     * As the UPDATE: LEAST() of the balance and the amount, never below 0.
+     *
+     * @param int $coupon
+     * @param int $amount
+     * @return int
+     */
+    protected function takeBalance(int $coupon, int $amount): int
+    {
+        $taken = max(0, min($this->voucherBalances[$coupon] ?? 0, $amount));
+
+        if ($taken > 0) {
+            $this->voucherBalances[$coupon] -= $taken;
+        }
+
+        return $taken;
+    }
+
+    /**
+     * @param int $coupon
+     * @param int $amount
+     * @return void
+     */
+    protected function restoreBalance(int $coupon, int $amount): void
+    {
+        $this->voucherBalances[$coupon] =
+            ($this->voucherBalances[$coupon] ?? 0) + $amount;
     }
 
     /**

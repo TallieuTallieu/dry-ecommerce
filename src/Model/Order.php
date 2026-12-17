@@ -24,6 +24,7 @@ use Tnt\Ecommerce\Facade\Shop;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Order\OrderUuid;
 use Tnt\Ecommerce\Payment\EntryKind;
+use Tnt\Ecommerce\Payment\PaymentLedger;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 use Tnt\Ecommerce\Repository\PaymentEntryRepository;
@@ -725,7 +726,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
      * existing order again: placed, and nobody has paid for it
      * ({@see isPaidFor()}). The one spelling of that rule; place()'s own
      * guard reads through it. A draft is placeable but not RE-placeable, and
-     * a canceled order neither. See docs/orders.md.
+     * a canceled order neither. A voucher taken for the payment under way
+     * does not stop it: re-placing gives it back first. See docs/orders.md.
      *
      * @return bool
      */
@@ -737,22 +739,64 @@ class Order extends Model implements OrderInterface, TotalingInterface
     /**
      * Whether somebody has paid for this order: money was captured, on any
      * attempt, and not every cent of it went back. A €0 capture counts — a
-     * free order is paid. The one money test behind {@see isRePlaceable()}
-     * and the ledger's derive(): while it holds, money decides the payment
-     * status, not the current attempt. See docs/payment.md.
+     * free order is paid. A voucher's take counts too, except while a
+     * payment is under way ({@see hasPaymentUnderWay()}): it was taken for
+     * that payment, and re-placing gives it back. The money test behind
+     * {@see isRePlaceable()}; the ledger's derive() reads
+     * {@see isPaidForBesidesVouchers()}. See docs/payment.md.
      *
      * @return bool
      */
     public function isPaidFor(): bool
     {
-        if (!$this->hasCapture()) {
+        return $this->paidFor(!$this->hasPaymentUnderWay());
+    }
+
+    /**
+     * {@see isPaidFor()} with every voucher's take left out: voucher money
+     * alone short of the total is no payment, whatever the gateway's
+     * attempt says. The money test behind the ledger's derive(): while it
+     * holds, money decides the payment status, not the current attempt.
+     *
+     * @internal Read {@see isPaidFor()} or the payment status.
+     *
+     * @return bool
+     */
+    public function isPaidForBesidesVouchers(): bool
+    {
+        return $this->paidFor(false);
+    }
+
+    /**
+     * The money test, counting voucher takes or not.
+     *
+     * @param bool $vouchers
+     * @return bool
+     */
+    private function paidFor(bool $vouchers): bool
+    {
+        $paid = 0;
+        $captured = false;
+
+        foreach ($this->getCaptures() as $capture) {
+            if (
+                !$vouchers &&
+                $capture->provider === PaymentLedger::PROVIDER_VOUCHER
+            ) {
+                continue;
+            }
+
+            $captured = true;
+            $paid += $capture->getAmount();
+        }
+
+        if (!$captured) {
             return false;
         }
 
         // Paid less returned, not net: a credit is no refund, so an order
         // credited down to nothing is still one somebody paid for.
-        return $this->getPaid() <= 0 ||
-            $this->getPaid() - $this->getReturned() > 0;
+        return $paid <= 0 || $paid - $this->getReturned() > 0;
     }
 
     /**
@@ -786,8 +830,8 @@ class Order extends Model implements OrderInterface, TotalingInterface
     /**
      * What the current attempt says, read from the ledger rather than the
      * status: null when the order carries none or it captured money of its
-     * own; `canceled` once it was abandoned; else its last reported status,
-     * or `pending` before any report. The one reading of the current attempt
+     * own, not reversed since; `canceled` once it was abandoned; else its
+     * last reported status, or `pending` before any report. The one reading of the current attempt
      * behind {@see hasPaymentUnderWay()} and the ledger's derive().
      *
      * @internal Read {@see hasPaymentUnderWay()} or the payment status.
@@ -802,16 +846,18 @@ class Order extends Model implements OrderInterface, TotalingInterface
             return null;
         }
 
+        foreach ($this->getCaptures() as $capture) {
+            if ($capture->payment_id === $current) {
+                return null;
+            }
+        }
+
         $abandoned = false;
         $status = PaymentStatus::Pending;
 
         foreach ($this->getPaymentEntries() as $entry) {
             if ($entry->payment_id !== $current) {
                 continue;
-            }
-
-            if ($entry->kind === EntryKind::Captured->value) {
-                return null;
             }
 
             // Abandoned is final: no report after it revives the attempt;
@@ -934,19 +980,44 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Whether any attempt captured money — even €0.
+     * Whether any attempt captured money — even €0 — that was not reversed
+     * since.
      *
      * @return bool
      */
     public function hasCapture(): bool
     {
+        return $this->getCaptures() !== [];
+    }
+
+    /**
+     * The `captured` entries, on any attempt, oldest first, less those a
+     * `capture_reversed` undid: a reversed capture reads as never captured.
+     *
+     * @return list<PaymentEntry>
+     */
+    public function getCaptures(): array
+    {
+        $reversed = [];
+
         foreach ($this->getPaymentEntries() as $entry) {
-            if ($entry->kind === EntryKind::Captured->value) {
-                return true;
+            if ($entry->kind === EntryKind::CaptureReversed->value) {
+                $reversed[$entry->provider . "\0" . $entry->reference] = true;
             }
         }
 
-        return false;
+        $captures = [];
+
+        foreach ($this->getPaymentEntries() as $entry) {
+            if (
+                $entry->kind === EntryKind::Captured->value &&
+                !isset($reversed[$entry->provider . "\0" . $entry->reference])
+            ) {
+                $captures[] = $entry;
+            }
+        }
+
+        return $captures;
     }
 
     /**
@@ -990,15 +1061,9 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     private function latestCapture(): ?PaymentEntry
     {
-        $latest = null;
+        $captures = $this->getCaptures();
 
-        foreach ($this->getPaymentEntries() as $entry) {
-            if ($entry->kind === EntryKind::Captured->value) {
-                $latest = $entry;
-            }
-        }
-
-        return $latest;
+        return $captures === [] ? null : $captures[count($captures) - 1];
     }
 
     /**
@@ -1009,13 +1074,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     public function getFirstCapture(): ?PaymentEntry
     {
-        foreach ($this->getPaymentEntries() as $entry) {
-            if ($entry->kind === EntryKind::Captured->value) {
-                return $entry;
-            }
-        }
-
-        return null;
+        return $this->getCaptures()[0] ?? null;
     }
 
     /**
@@ -1030,13 +1089,19 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Cents captured, on any attempt.
+     * Cents captured, on any attempt, less the captures reversed since.
      *
      * @return int
      */
     public function getPaid(): int
     {
-        return $this->sumOf([EntryKind::Captured->value => 1]);
+        $paid = 0;
+
+        foreach ($this->getCaptures() as $capture) {
+            $paid += $capture->getAmount();
+        }
+
+        return $paid;
     }
 
     /**
