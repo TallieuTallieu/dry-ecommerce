@@ -311,13 +311,15 @@ The order can say itself whether this is legal:
 
 ```php
 $order->isRePlaceable(); // placed, not canceled, and nobody has paid for it
+$order->isPaidFor(); // the money test alone: a capture kept, €0 included
 ```
 
 That is the rule a "try again" button re-derived in every project — state
 placed, not canceled, **and** (no capture in the ledger, **or** money captured and all of it
 returned) — spelled once, on the order and read from the
 [ledger](payment.md#the-ledger), not from `payment_status`. A €0 capture
-counts: a free order is paid.
+counts: a free order is paid. The money half is `isPaidFor()`, which the
+ledger's [status rule](payment.md#deriving-the-status) reads too.
 `place()`'s own guard reads through it, so the button and the guard cannot
 drift. A draft answers `false`: it is _placeable_ but not _RE-placeable_ —
 it has no placement to repeat. A canceled order answers `false` too: the
@@ -493,6 +495,7 @@ $order->getPaymentEntries(); // the history itself, oldest first
 $order->getFirstCapture(); // the oldest captured entry, or null
 $order->getPaidAt(); // its created timestamp, or null
 $order->hasLiveAttempt(); // a current attempt, still pending
+$order->hasPaymentUnderWay(); // a current attempt that can still pay, a top-up too
 $order->getPaymentMethod(); // how the latest capture was paid; 'free' for €0
 $order->getPaymentCardLabel(); // the card's brand, when there is one
 ```

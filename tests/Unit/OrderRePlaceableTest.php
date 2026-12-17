@@ -48,6 +48,9 @@ it('re-places exactly the orders nobody paid for', function (
     // went back: nobody has paid for it any more. Anything else is an order
     // somebody paid for, and re-freezing it would rewrite what they paid for.
     expect(orderWithMoney($movements)->isRePlaceable())->toBe($expected);
+
+    // The money half alone, which the ledger's derive() reads too.
+    expect(orderWithMoney($movements)->isPaidFor())->toBe(!$expected);
 })->with([
     'no money yet' => [[], true],
     'paid' => [[[EntryKind::Captured, 10000]], false],
