@@ -817,7 +817,10 @@ registers one webhook route and points it at the handler:
 
 Take the handler from the container, as above: that is how it gets the
 container's `OrderLock`. One built by hand without it applies the report
-unlocked.
+unlocked. Call `handle()` outside a transaction of your own: the lock
+[refuses to start inside one](orders.md#locking-an-order), and throws. A
+subclass that overrides the constructor passes the lock on to the parent's,
+or its webhook runs unlocked too.
 
 `handle()` throws `UnknownPayment` when no attempt carries the id, after
 recording one `unknown_payment` entry. Answer the provider with a 404 and let
