@@ -11,10 +11,11 @@ use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Repository\CartRepository;
 
 /**
- * Soft-deletes the cart behind a paid order. The provider's Paid listener
- * calls this: the money arrived, so the basket has become the order and must
- * stop being anybody's cart — but the row keeps its order link forever, which
- * is the provenance it survives for. See docs/payment.md.
+ * Soft-deletes the cart behind a paid order. The Paid reaction of
+ * {@see \Tnt\Ecommerce\Events\OrderEvents} calls this: the money arrived,
+ * so the basket has become the order and must stop being anybody's cart —
+ * but the row keeps its order link forever, which is the provenance it
+ * survives for. See docs/payment.md.
  */
 class CartRelease
 {

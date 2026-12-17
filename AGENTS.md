@@ -60,7 +60,7 @@ project.
 | Dependency                    | Constraint                                                                                   |
 | ----------------------------- | -------------------------------------------------------------------------------------------- |
 | PHP                           | `^8.4`                                                                                       |
-| `tallieutallieu/oak`          | `^3.0 \|\| ^4.0`                                                                             |
+| `tallieutallieu/oak`          | `^4.2`                                                                                       |
 | `tallieutallieu/dry`          | v4                                                                                           |
 | `tallieutallieu/dry-dbi`      | `^3`                                                                                         |
 | `tallieutallieu/dry-accounts` | `^3 \|\| ^4 \|\| ^5` — supported pairing, not a hard dependency (`suggest` + `conflict: <3`) |

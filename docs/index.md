@@ -14,21 +14,22 @@ rather than guessed at.
 
 ## Concepts
 
-|                                       |                                                                                     |
-| ------------------------------------- | ----------------------------------------------------------------------------------- |
-| [Buyable](buyable.md)                 | The contract a sellable model implements, and the capabilities it can opt into.     |
-| [Cart](cart.md)                       | What is in it, what it costs, and turning it into an order.                         |
-| [Options](options.md)                 | Per-line choices: part of the merge key, frozen onto the order line.                |
-| [Variants](variants.md)               | A buyable sold as versions: one per line, priced at it, frozen onto the order.      |
-| [Customer](customer.md)               | Guests, accounts, and the dry-accounts pairing.                                     |
-| [Addresses](addresses.md)             | The address book, and the copy an order freezes at checkout.                        |
-| [Orders](orders.md)                   | Drafts and placement, what an order records, and the reference a customer quotes.   |
-| [Fulfillment](fulfillment.md)         | Delivery methods, their cost, and the attributes they collect.                      |
-| [Discounts and coupons](discounts.md) | Codes, the rules behind them, and when they are spent.                              |
-| [Stock](stock.md)                     | Counting what there is, and what happens when it runs out.                          |
-| [Tax](tax.md)                         | Rates, and the one fact the package cannot infer: whether your prices include them. |
-| [Payment](payment.md)                 | The payment ledger, the gateway contract, and why the default charges nobody.       |
-| [Admin](admin.md)                     | The read-only Ledger screen, and the one line that turns it on.                     |
+|                                       |                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------ |
+| [Buyable](buyable.md)                 | The contract a sellable model implements, and the capabilities it can opt into.      |
+| [Cart](cart.md)                       | What is in it, what it costs, and turning it into an order.                          |
+| [Options](options.md)                 | Per-line choices: part of the merge key, frozen onto the order line.                 |
+| [Variants](variants.md)               | A buyable sold as versions: one per line, priced at it, frozen onto the order.       |
+| [Customer](customer.md)               | Guests, accounts, and the dry-accounts pairing.                                      |
+| [Addresses](addresses.md)             | The address book, and the copy an order freezes at checkout.                         |
+| [Orders](orders.md)                   | Drafts and placement, what an order records, and the reference a customer quotes.    |
+| [Fulfillment](fulfillment.md)         | Delivery methods, their cost, and the attributes they collect.                       |
+| [Discounts and coupons](discounts.md) | Codes, the rules behind them, and when they are spent.                               |
+| [Stock](stock.md)                     | Counting what there is, and what happens when it runs out.                           |
+| [Tax](tax.md)                         | Rates, and the one fact the package cannot infer: whether your prices include them.  |
+| [Payment](payment.md)                 | The payment ledger, the gateway contract, and why the default charges nobody.        |
+| [Events](events.md)                   | The order events: when they go out, in what order, and what a listener's throw does. |
+| [Admin](admin.md)                     | The read-only Ledger screen, and the one line that turns it on.                      |
 
 ## Migrating from 1.x
 

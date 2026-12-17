@@ -5,17 +5,16 @@ declare(strict_types=1);
 /*
  * The coupon is redeemed when the order is paid.
  *
- * This is money logic, and until now nothing ran it. It does not live in a
- * class of its own: it is a closure registered by
- * EcommerceServiceProvider::bootEventListeners(), which means the only honest
- * way to reach it is to boot the provider and dispatch a real Paid event.
- * Copying the closure into a test would prove that the copy works.
+ * This is money logic, and until now nothing ran it. It is one of the
+ * package's reactions in OrderEvents, which run before any listener, so the
+ * honest way to reach it is to boot the provider and send a real Paid event
+ * through the container's sender, as the ledger does.
  *
  * What it costs to do properly is two small doubles. The provider puts its
  * migrator registration behind isRunningInConsole(), and a test runner is a
  * console, so Tests\Support\WebContainer answers that the way a shop serving a
  * checkout would. The rest is a real container, a real dispatcher and the real
- * listener.
+ * reaction.
  *
  * Worth having because a coupon that silently stops being marked as used is a
  * coupon that can be spent twice, and nothing about the checkout it came
@@ -56,7 +55,8 @@ it('redeems the coupon behind a paid order', function (): void {
     $coupon = new FakeCoupon(500);
     $order = paidOrderWith($coupon);
 
-    bootEcommerce()->dispatch(Paid::class, new Paid($order));
+    bootEcommerce();
+    orderEvents()->dispatch(new Paid($order));
 
     expect($coupon->redeemCount)->toBe(1);
 });
@@ -66,8 +66,8 @@ it('redeems it once per payment, not once per listener', function (): void {
     $dispatcher = bootEcommerce();
 
     // A shop is free to want to hear about a payment too — mail a receipt,
-    // tell a warehouse — and does so by adding its own listener next to this
-    // package's. Redeeming a coupon is not something to do once per interested
+    // tell a warehouse — and does so by adding its own listener; the
+    // package's reaction runs before it. Redeeming a coupon is not something to do once per interested
     // party, so the count below has to be the count of payments and not the
     // count of listeners.
     $alsoHeard = 0;
@@ -78,10 +78,10 @@ it('redeems it once per payment, not once per listener', function (): void {
         $alsoHeard++;
     });
 
-    $dispatcher->dispatch(Paid::class, new Paid(paidOrderWith($coupon)));
+    orderEvents()->dispatch(new Paid(paidOrderWith($coupon)));
 
-    // Both listeners ran, so there genuinely were two of them and the
-    // assertion below is not passing for want of anything to go wrong.
+    // The shop's listener ran beside the reaction, so the assertion below is
+    // not passing for want of anything to go wrong.
     expect($alsoHeard)->toBe(1);
     expect($coupon->redeemCount)->toBe(1);
 });
@@ -92,7 +92,8 @@ it('leaves a coupon that is no longer redeemable alone', function (): void {
     // the shop had already withdrawn.
     $coupon = new FakeCoupon(500, redeemable: false);
 
-    bootEcommerce()->dispatch(Paid::class, new Paid(paidOrderWith($coupon)));
+    bootEcommerce();
+    orderEvents()->dispatch(new Paid(paidOrderWith($coupon)));
 
     expect($coupon->redeemCount)->toBe(0);
 });
@@ -102,11 +103,12 @@ it('does nothing for an order that carried no discount', function (): void {
     // error on the overwhelmingly common path. Getting through the dispatch is
     // the whole assertion: reading the discount back afterwards would only
     // restate the line above it.
-    bootEcommerce()->dispatch(Paid::class, new Paid(paidOrderWith(null)));
+    bootEcommerce();
+    orderEvents()->dispatch(new Paid(paidOrderWith(null)));
 })->throwsNoExceptions();
 
 it('takes no interest in an order it did not write', function (): void {
-    // The listener narrows to this package's Order before touching a discount.
+    // The reaction narrows to this package's Order before touching a discount.
     // Anything else implementing OrderInterface has no discount column to read
     // and is passed over rather than guessed at.
     $foreign = new class implements OrderInterface {
@@ -157,5 +159,6 @@ it('takes no interest in an order it did not write', function (): void {
         }
     };
 
-    bootEcommerce()->dispatch(Paid::class, new Paid($foreign));
+    bootEcommerce();
+    orderEvents()->dispatch(new Paid($foreign));
 })->throwsNoExceptions();

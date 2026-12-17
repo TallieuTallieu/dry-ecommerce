@@ -96,8 +96,8 @@ the balance, and dispatches `Canceled`:
 - **`Canceled` once.** Only the call whose write canceled the order
   dispatches it. Canceling again — the same request, another one at the
   same moment, a double click — rewrites the balance alone and dispatches
-  nothing. A listener runs before the caller's transaction commits, as the
-  payment events do.
+  nothing. Inside [`OrderLock::run()`](#locking-an-order) it goes out after
+  the commit, as every order event does; see [Events](events.md).
 - **No status, no money.** The payment status stays what the payment did
   (`paid`, `pending`, …) and no ledger entry is written.
 
@@ -141,11 +141,14 @@ $lock->run($order, function (Order $order) use ($ledger): void {
   passed in; change that one. An id works too. No such row throws
   `Tnt\Ecommerce\UnknownOrder`.
 - **All or nothing.** Anything `$fn` throws rolls the transaction back and is
-  rethrown. What `$fn` returns, `run()` returns. Events dispatched inside
-  `$fn` reach their listeners before the commit, as they do in your own
-  transaction.
+  rethrown. What `$fn` returns, `run()` returns.
+- **Events after the commit.** The order events dispatched inside `$fn` wait
+  for the commit and go out once the lock is let go, in order; a rollback
+  drops them. A listener that throws then leaves `run()` with the change
+  committed. See [Events](events.md#when-they-go-out).
 - **Nests.** A `run()` inside another `run()` locks and calls, inside the
-  outer transaction; only the outermost commits or rolls back. Take it from
+  outer transaction; only the outermost commits or rolls back, and sends
+  the events. Take it from
   the container: it is a singleton, and a second instance would not know it
   is nested.
 - **Never inside your own transaction.** MySQL refuses to change the
@@ -156,8 +159,10 @@ $lock->run($order, function (Order $order) use ($ledger): void {
   transaction it ends with the statement. It answers `null` when there is no
   row.
 
-The payment webhook does **not** take the lock yet: a webhook can still land
-between your read and your write. Write money through `PaymentLedger`, whose
+The [payment webhook](payment.md#what-the-project-wires) takes the lock too:
+it asks the gateway for its report first, then applies it to the order read
+under the lock. A webhook waits for your `run()`, and yours for its. Outside
+the lock, write money through `PaymentLedger` all the same: its
 single-column writes do not put back what a webhook changed.
 
 ## What placing writes
@@ -204,7 +209,9 @@ into it with a fresh order:
 12. The cart→order link: the cart row's `order` column, through
     `CartStorageInterface::setOrderId()`. See
     [Cart](cart.md#the-cart-order-link).
-13. `Created` is dispatched; then `PaymentInterface::pay()`, whose answer
+13. `Created` is dispatched (it goes out at once, or after the commit
+    inside a lock: see [Events](events.md#when-they-go-out)); then
+    `PaymentInterface::pay()`, whose answer
     `PaymentLedger::start()` records — the attempt, `payment_id`, the status.
     Only a `PaymentRedirect` sends the visitor away, through
     `RedirectorInterface`; after a settled or refused payment `place()`
@@ -794,13 +801,14 @@ $now->paidRevenue; // cents per bucket of the period, for a chart
 | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Created`                                                                                           | The order was **placed** — frozen from the cart, lines written, before `pay()`. Never fired for a draft, and fired **again** on [re-placement](#re-placement). |
 | `Paid`                                                                                              | The derived status became `paid`. Redeems the coupon, [soft-deletes the cart](payment.md#paid-releases-the-cart). Never for a canceled order.                  |
-| `PaymentFailed`, `PaymentCanceled`, `PaymentExpired`, `PaymentRefunded`, `PaymentPartiallyRefunded` | The derived status became that word. Dispatched by `PaymentLedger`, once per change.                                                                           |
+| `PaymentFailed`, `PaymentCanceled`, `PaymentExpired`, `PaymentRefunded`, `PaymentPartiallyRefunded` | The derived status became that word. Dispatched by `PaymentLedger`, once per change. The first three extend `PaymentCameToNothing`.                            |
 | `Canceled`                                                                                          | The shop [canceled](#canceling-an-order) the order. Dispatched by `PaymentLedger::cancel()`, once.                                                             |
 
 `Created` fires before payment, so a listener on it must not assume the order
 was paid for — send the confirmation mail from `Paid`. And because a
 re-placed order announces itself again, a `Created` listener must be
-idempotent per order id.
+idempotent per order id. When each one goes out, and what a listener's throw
+does: [Events](events.md).
 
 ## Testing checkout without a database
 
@@ -818,4 +826,5 @@ example.
 - [Addresses](addresses.md) — the book, and what freezing copies
 - [Customer](customer.md) — the account link, and a full worked checkout
 - [Payment](payment.md) — the ledger, the gateway contract and the events
+- [Events](events.md) — when the order events go out, and in what order
 - [Tax](tax.md) — the convention an order records

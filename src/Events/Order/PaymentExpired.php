@@ -2,7 +2,7 @@
 
 namespace Tnt\Ecommerce\Events\Order;
 
-class PaymentExpired extends OrderEvent
+class PaymentExpired extends PaymentCameToNothing
 {
     //
 }

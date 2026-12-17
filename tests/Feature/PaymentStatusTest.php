@@ -12,8 +12,8 @@ declare(strict_types=1);
  * to be a transition guard (a late `expired` must not unsay `paid`, a refund
  * cannot be talked back) now falls out of the derivation, and is held here.
  *
- * bootEcommerce() wires the production Paid listeners; the ledger dispatches
- * through the same dispatcher. Everything keeps to memory through
+ * bootEcommerce() wires the production sender and its Paid reactions; a
+ * ledger given it dispatches through the same dispatcher. Everything keeps to memory through
  * InMemoryOrder and InMemoryPaymentLedger.
  */
 
@@ -136,9 +136,9 @@ it('ends a NullPayment checkout paid', function (): void {
     // The shipped dummy gateway, run exactly as a shop that never configured
     // ecommerce.payment runs it: pay() answers settled with a capture of the
     // total, the ledger writes it, and the derived status is paid before
-    // checkout() returns — with Paid dispatched to the real listeners.
+    // checkout() returns — with Paid sent through the real reactions.
     $dispatcher = bootEcommerce();
-    $ledger = new InMemoryPaymentLedger($dispatcher);
+    $ledger = new InMemoryPaymentLedger($dispatcher, events: orderEvents());
     $redirector = new FakeRedirector();
     $paid = 0;
 

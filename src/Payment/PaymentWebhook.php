@@ -6,15 +6,17 @@ namespace Tnt\Ecommerce\Payment;
 
 use Tnt\Ecommerce\Contracts\PaymentGatewayInterface;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Repository\PaymentEntryRepository;
 use Tnt\Ecommerce\UnknownPayment;
 
 /**
  * The package's half of a payment webhook: finds the order through the
  * ledger's attempt for the posted payment id, asks the gateway for its
- * report, and hands it to {@see PaymentLedger}. Any attempt the shop ever
- * started resolves, not only the current one. The route itself is the
- * project's to register. See docs/payment.md.
+ * report, and hands it to {@see PaymentLedger} under the order's lock
+ * ({@see OrderLock}). Any attempt the shop ever started resolves, not only
+ * the current one. The route itself is the project's to register. See
+ * docs/payment.md.
  */
 class PaymentWebhook
 {
@@ -28,24 +30,34 @@ class PaymentWebhook
      */
     private PaymentLedger $ledger;
 
+    private ?OrderLock $lock;
+
     /**
      * @param PaymentGatewayInterface $gateway The configured gateway — only
      *        bound under this name when `ecommerce.payment` names a class
      *        that implements it, so a shop on a synchronous gateway fails
      *        to resolve this handler rather than half-working.
      * @param PaymentLedger $ledger
+     * @param OrderLock|null $lock The container's lock, the report applied
+     *                             under it. Without it the report is
+     *                             applied unlocked.
      */
     public function __construct(
         PaymentGatewayInterface $gateway,
-        PaymentLedger $ledger
+        PaymentLedger $ledger,
+        ?OrderLock $lock = null
     ) {
         $this->gateway = $gateway;
         $this->ledger = $ledger;
+        $this->lock = $lock;
     }
 
     /**
      * Handle one webhook call. Deliberately not answering the HTTP request —
-     * what a provider expects back is the project's route's business.
+     * what a provider expects back is the project's route's business. The
+     * gateway is asked before the lock is taken, so the row is never held
+     * while the provider answers; the report is applied to the order as
+     * read under the lock.
      *
      * @param string $paymentId The id the provider posted.
      * @return void
@@ -64,11 +76,20 @@ class PaymentWebhook
             throw UnknownPayment::id($paymentId);
         }
 
-        $this->ledger->apply(
-            $order,
+        $report = $this->gateway->reportOf($paymentId);
+
+        if ($this->lock === null) {
+            $this->ledger->apply($order, $provider, $report);
+
+            return;
+        }
+
+        $this->lock->run($order, function (Order $locked) use (
             $provider,
-            $this->gateway->reportOf($paymentId)
-        );
+            $report
+        ): void {
+            $this->ledger->apply($locked, $provider, $report);
+        });
     }
 
     /**

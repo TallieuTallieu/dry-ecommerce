@@ -7,7 +7,7 @@
     "php": "^8.4",
     "tallieutallieu/dry": "^4.17.0",
     "tallieutallieu/dry-dbi": "^3.13",
-    "tallieutallieu/oak": "^3.0 || ^4.0",
+    "tallieutallieu/oak": "^4.2",
     "psr/clock": "^1.0"
   },
   "require-dev": {

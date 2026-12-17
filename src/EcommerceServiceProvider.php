@@ -8,8 +8,6 @@ use dry\admin\Portal;
 use Oak\Contracts\Config\RepositoryInterface;
 use Oak\Contracts\Console\KernelInterface;
 use Oak\Contracts\Container\ContainerInterface;
-use Oak\Contracts\Dispatcher\DispatcherInterface;
-use Oak\Contracts\Dispatcher\EventInterface;
 use Oak\Migration\MigrationManager;
 use Oak\Migration\Migrator;
 use Oak\ServiceProvider;
@@ -18,7 +16,6 @@ use Tnt\Ecommerce\Account\GuestUserResolver;
 use Tnt\Ecommerce\Admin\LedgerManager;
 use Tnt\Ecommerce\Cart\Cart;
 use Tnt\Ecommerce\Cart\CartLifetime;
-use Tnt\Ecommerce\Cart\CartRelease;
 use Tnt\Ecommerce\Cart\CookieCartStorage;
 use Tnt\Ecommerce\Cart\SessionCartStorage;
 use Tnt\Ecommerce\Clock\Clock;
@@ -36,9 +33,8 @@ use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\Contracts\RedirectorInterface;
 use Tnt\Ecommerce\Contracts\ShopInterface;
 use Tnt\Ecommerce\Contracts\UserResolverInterface;
-use Tnt\Ecommerce\Events\Order\Paid;
+use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Fulfillment\CartAttributeStorage;
-use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\HttpRedirector;
@@ -93,8 +89,6 @@ class EcommerceServiceProvider extends ServiceProvider
         /** @var ClockInterface $clock */
         $clock = $app->get(ClockInterface::class);
         Clock::set($clock);
-
-        $this->bootEventListeners($app);
 
         if ($app->isRunningInConsole()) {
             // getWith() answers plain `object`; narrow before calling on it.
@@ -264,6 +258,10 @@ class EcommerceServiceProvider extends ServiceProvider
         // attempt.
         $app->singleton(PaymentLedger::class, PaymentLedger::class);
 
+        // The one sender of the order events, with the package's own
+        // reactions. A singleton: OrderLock and every writer share its queue.
+        $app->singleton(OrderEvents::class, OrderEvents::class);
+
         // A singleton: run() counts its nesting, and a second instance
         // would open a second transaction inside the first.
         $app->singleton(OrderLock::class, OrderLock::class);
@@ -397,69 +395,5 @@ class EcommerceServiceProvider extends ServiceProvider
         return is_string($configured) && $configured !== ''
             ? $configured
             : $default;
-    }
-
-    /**
-     * The {@see Paid} listeners: redeem the order's coupon and soft-delete
-     * the cart behind the order ({@see CartRelease}). `payment_status` is
-     * not a listener's to write — {@see PaymentLedger} derives it and
-     * dispatches. Orders that are not this package's {@see Order} are left
-     * alone. See docs/payment.md.
-     *
-     * @param ContainerInterface $app
-     * @return void
-     */
-    private function bootEventListeners(ContainerInterface $app): void
-    {
-        /** @var DispatcherInterface $dispatcher */
-        $dispatcher = $app->get(DispatcherInterface::class);
-
-        $dispatcher->addListener(Paid::class, function (
-            ?EventInterface $paidEvent
-        ): void {
-            if (!($paidEvent instanceof Paid)) {
-                return;
-            }
-
-            $order = $paidEvent->getOrder();
-
-            if (!($order instanceof Order)) {
-                return;
-            }
-
-            $discount = $order->discount;
-
-            if ($discount === null) {
-                return;
-            }
-
-            $coupon = $discount->coupon;
-
-            if ($coupon !== null && $coupon->isRedeemable($order)) {
-                $coupon->redeem($order);
-            }
-        });
-
-        // Paid also releases the basket: soft-delete, through the cart→order
-        // link, so the row and its provenance survive. Resolved through the
-        // container at dispatch time — the default queries ecommerce_cart,
-        // and a test substitutes its own CartRelease binding.
-        $dispatcher->addListener(Paid::class, function (
-            ?EventInterface $paidEvent
-        ) use ($app): void {
-            if (!($paidEvent instanceof Paid)) {
-                return;
-            }
-
-            $order = $paidEvent->getOrder();
-
-            if (!($order instanceof Order)) {
-                return;
-            }
-
-            /** @var CartRelease $release */
-            $release = $app->get(CartRelease::class);
-            $release->release($order);
-        });
     }
 }

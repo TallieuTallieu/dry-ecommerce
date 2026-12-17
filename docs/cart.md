@@ -214,7 +214,7 @@ $preview->getTotal(); // cents, as the visitor's cart would add it up
 became). The package writes it at [placement](orders.md#the-place-step); a
 project MAY write it earlier — at draft creation, through
 `CartStorageInterface::setOrderId()` — and the placement write is then just
-the same value again. It is what the `Paid` listener follows back to
+the same value again. It is what the `Paid` reaction follows back to
 [soft-delete the cart](#the-carts-afterlife), and it is provenance: a
 soft-deleted cart keeps its order link forever.
 
@@ -246,16 +246,16 @@ asynchronous gateway the visitor may come back from a failed or canceled
 payment, and their basket must still be there — deleting it at placement is
 only correct while payment is synchronous.
 
-The moment the basket is finally spent is **Paid**: the provider's listener
-follows the order link and writes `ecommerce_cart.deleted = time()`. That is
+The moment the basket is finally spent is **Paid**: the package's reaction
+to it ([Events](events.md#in-what-order)) follows the order link and writes `ecommerce_cart.deleted = time()`. That is
 a soft delete — the row stays, pointing at its order — and both storages
 treat a soft-deleted cart as absent everywhere, so the next visit starts an
 empty cart while the old row keeps its history.
 
 `clear()` keeps its old meaning: the **explicit** call hard-deletes the row
-and its lines, exactly as before. The soft path belongs to the Paid listener
+and its lines, exactly as before. The soft path belongs to the Paid reaction
 alone. A synchronous shop that calls `$cart->clear()` after checkout keeps
-working; with the Paid listener it has merely become unnecessary.
+working; with the Paid reaction it has merely become unnecessary.
 
 ## Fulfillment attributes live on the cart
 

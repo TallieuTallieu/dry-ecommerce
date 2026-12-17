@@ -387,7 +387,7 @@ abstract class DatabaseCartStorage implements CartStorageInterface
 
     /**
      * Discard the cart — the row and its lines, hard. The soft path is not
-     * this call: the Paid listener soft-deletes so the order link survives as
+     * this call: the Paid reaction soft-deletes so the order link survives as
      * provenance. See docs/cart.md.
      *
      * @return void

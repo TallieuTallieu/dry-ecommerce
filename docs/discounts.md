@@ -358,17 +358,17 @@ open is not placed with this one.
 
 ## Redemption
 
-Redemption happens on payment, not on checkout. The provider registers one
-listener, on the `Paid` event:
+Redemption happens on payment, not on checkout. It is one of the package's
+reactions to `Paid`, run by the event sender before any listener
+([Events](events.md#in-what-order)):
 
 ```php
-$dispatcher->addListener(Paid::class, function (Paid $event) {
-    $coupon = $event->getOrder()->discount?->coupon;
+// Tnt\Ecommerce\Events\OrderEvents, on Paid
+$coupon = $order->discount?->coupon;
 
-    if ($coupon !== null && $coupon->isRedeemable($order)) {
-        $coupon->redeem($order);
-    }
-});
+if ($coupon !== null && $coupon->isRedeemable($order)) {
+    $coupon->redeem($order);
+}
 ```
 
 So a single-use code is spent when the money arrives, not when the order is
@@ -387,7 +387,7 @@ reduction, and the order froze it — so for an **order**, the shipped coupon
 answers what the order took off: `getReduction($order)` is
 `$order->getReduction()` when the order was placed with this coupon's code, and
 `isRedeemable($order)` is true when that holds and the reduction is above 0.
-The listener above reaches `redeem()` whatever happened since placement.
+The reaction above reaches `redeem()` whatever happened since placement.
 
 `Coupon::redeem()` then, without ever loading and re-saving the coupon:
 

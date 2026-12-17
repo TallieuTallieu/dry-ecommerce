@@ -338,7 +338,7 @@ class Coupon extends Model implements
     /**
      * For a cart: whether nothing refuses it. For an order: whether the
      * order was placed with this coupon and took something off — the quote
-     * stands whatever happened to the coupon since, so the Paid listener
+     * stands whatever happened to the coupon since, so the Paid reaction
      * always reaches {@see redeem()}.
      *
      * @param TotalingInterface $totalingItem
