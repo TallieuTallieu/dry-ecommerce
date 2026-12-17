@@ -17,23 +17,21 @@ use dry\admin\component\StringView;
 use dry\admin\component\Summary;
 use dry\admin\Portal;
 use dry\http\Response;
-use dry\orm\action\Delete;
-use dry\orm\action\DeleteAll;
-use dry\orm\action\Edit;
-use dry\orm\action\MultiDelete;
 use dry\orm\component\InlineManager;
 use dry\orm\component\Pagination;
 use dry\orm\component\Search;
-use dry\orm\IndexRow;
+use dry\orm\sort\StaticSorter;
 use Oak\Config\Repository;
 use Oak\Contracts\Config\RepositoryInterface;
 use Tests\Support\InMemoryOrder;
 use Tests\Support\WebContainer;
-use Tnt\Ecommerce\Admin\LedgerIndex;
 use Tnt\Ecommerce\Admin\LedgerManager;
-use Tnt\Ecommerce\Admin\PaymentGrouping;
+use Tnt\Ecommerce\Admin\LedgerPayment;
+use Tnt\Ecommerce\Admin\OrderPage;
+use Tnt\Ecommerce\Admin\PaymentSearcher;
 use Tnt\Ecommerce\Contracts\LedgerPortalInterface;
 use Tnt\Ecommerce\EcommerceServiceProvider;
+use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\Order\OrderState;
@@ -59,20 +57,12 @@ it(
     }
 );
 
-it('offers nothing that writes', function (): void {
+it('offers nothing that writes, nor a popup to view', function (): void {
     $manager = new LedgerManager();
 
-    expect($manager->actions)->not->toBeEmpty();
-
-    foreach ($manager->actions as $action) {
-        // Edit extends Create, so a plain Create would fail the first check.
-        expect($action)->toBeInstanceOf(Edit::class);
-        /** @var Edit $action */
-        expect($action->readonly)->toBeTrue();
-        expect($action)->not->toBeInstanceOf(Delete::class);
-        expect($action)->not->toBeInstanceOf(MultiDelete::class);
-        expect($action)->not->toBeInstanceOf(DeleteAll::class);
-    }
+    // No create, edit, delete or view: a row opens nothing.
+    expect($manager->actions)->toBe([]);
+    expect($manager->index->row_action)->toBeNull();
 });
 
 /**
@@ -115,6 +105,7 @@ function ledgerColumns(LedgerManager $manager): array
 
 afterEach(function (): void {
     PaymentDashboard::forget('mollie');
+    OrderPage::forget();
 });
 
 it(
@@ -127,7 +118,7 @@ it(
 );
 
 it(
-    'reads a money entry as a sentence, signed the way the money went',
+    'keeps the deprecated entry() reading a money entry as a sentence, signed the way the money went',
     function (): void {
         expect(
             LedgerManager::entry(
@@ -180,51 +171,56 @@ it(
     }
 );
 
-it('reads the entries around the money', function (): void {
-    expect(LedgerManager::entry(ledgerEntry(EntryKind::AttemptStarted)))->toBe(
-        'Attempt started'
-    );
+it(
+    'keeps the deprecated entry() reading the entries around the money',
+    function (): void {
+        expect(
+            LedgerManager::entry(ledgerEntry(EntryKind::AttemptStarted))
+        )->toBe('Attempt started');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => 'paid'])
-        )
-    )->toBe('Mollie reported: Paid');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, ['status' => 'paid'])
+            )
+        )->toBe('Mollie reported: Paid');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, [
-                'status' => 'partially_refunded',
-            ])
-        )
-    )->toBe('Mollie reported: Partially refunded');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, [
+                    'status' => 'partially_refunded',
+                ])
+            )
+        )->toBe('Mollie reported: Partially refunded');
 
-    // The payment's own word, not the shop canceling the order.
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => 'canceled'])
-        )
-    )->toBe('Mollie reported: Payment canceled');
+        // The payment's own word, not the shop canceling the order.
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, ['status' => 'canceled'])
+            )
+        )->toBe('Mollie reported: Payment canceled');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => 'authorized'])
-        )
-    )->toBe('Mollie reported: authorized');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, [
+                    'status' => 'authorized',
+                ])
+            )
+        )->toBe('Mollie reported: authorized');
 
-    expect(
-        LedgerManager::entry(
-            ledgerEntry(EntryKind::StatusReported, ['status' => null])
-        )
-    )->toBe('Mollie reported');
+        expect(
+            LedgerManager::entry(
+                ledgerEntry(EntryKind::StatusReported, ['status' => null])
+            )
+        )->toBe('Mollie reported');
 
-    expect(LedgerManager::entry(ledgerEntry(EntryKind::UnknownPayment)))->toBe(
-        'Unknown payment id'
-    );
-});
+        expect(
+            LedgerManager::entry(ledgerEntry(EntryKind::UnknownPayment))
+        )->toBe('Unknown payment id');
+    }
+);
 
 it(
-    'has words for every kind, an amount for every one that moves money',
+    'keeps the deprecated entry() wording every kind, an amount for every one that moves money',
     function (): void {
         foreach (EntryKind::cases() as $kind) {
             $sentence = LedgerManager::entry(
@@ -240,7 +236,7 @@ it(
 );
 
 it(
-    'mutes the attempt and the reported statuses, never money',
+    'keeps the deprecated quiet() true for an attempt\'s start and a reported status only',
     function (): void {
         foreach (EntryKind::cases() as $kind) {
             expect(LedgerManager::quiet(ledgerEntry($kind)))->toBe(
@@ -254,25 +250,28 @@ it(
     }
 );
 
-it('shows a reference only when it is not the payment id', function (): void {
-    expect(
-        LedgerManager::reference(
-            ledgerEntry(EntryKind::Captured, ['reference' => 'tr_1'])
-        )
-    )->toBeNull();
+it(
+    'keeps the deprecated reference() null where it is the payment id',
+    function (): void {
+        expect(
+            LedgerManager::reference(
+                ledgerEntry(EntryKind::Captured, ['reference' => 'tr_1'])
+            )
+        )->toBeNull();
 
-    expect(
-        LedgerManager::reference(
-            ledgerEntry(EntryKind::AttemptStarted, ['reference' => null])
-        )
-    )->toBeNull();
+        expect(
+            LedgerManager::reference(
+                ledgerEntry(EntryKind::AttemptStarted, ['reference' => null])
+            )
+        )->toBeNull();
 
-    expect(
-        LedgerManager::reference(
-            ledgerEntry(EntryKind::Refunded, ['reference' => 're_1'])
-        )
-    )->toBe('re_1');
-});
+        expect(
+            LedgerManager::reference(
+                ledgerEntry(EntryKind::Refunded, ['reference' => 're_1'])
+            )
+        )->toBe('re_1');
+    }
+);
 
 it(
     'links no provider to a dashboard until one is registered',
@@ -305,7 +304,7 @@ it('treats a link that answers nothing as none', function (): void {
 });
 
 it(
-    'links a payment to its dashboard once, on its first entry',
+    'keeps the deprecated dashboard() linking an attempt\'s start or an unknown id only',
     function (): void {
         PaymentDashboard::register(
             'mollie',
@@ -327,53 +326,17 @@ it(
 );
 
 it(
-    'groups the entries per payment, the newest payment first',
-    function (): void {
-        $grouping = (new LedgerManager())->index->group_by;
-
-        expect($grouping)->toBeInstanceOf(PaymentGrouping::class);
-        /** @var PaymentGrouping $grouping */
-        expect($grouping->field)->toBe('payment_id');
-
-        $entry = ledgerEntry(EntryKind::AttemptStarted);
-
-        expect($grouping->label($grouping->group_key($entry)))->toBe(
-            'Mollie · tr_1'
-        );
-        expect($grouping->group_note())->toBe('Grouped by payment');
-        expect($grouping->group_order_by(new LedgerManager()))->toBe(
-            '(SELECT MIN(`started`.`id`) FROM `ecommerce_payment_entry` AS `started`' .
-                ' WHERE `started`.`provider` = `ecommerce_payment_entry`.`provider`' .
-                ' AND `started`.`payment_id` = `ecommerce_payment_entry`.`payment_id`)' .
-                ' DESC, `ecommerce_payment_entry`.`payment_id` ASC'
-        );
-    }
-);
-
-it('tells each row whether it is quiet', function (): void {
-    $index = (new LedgerManager())->index;
-
-    expect($index->field_to_row_class)->toBe([
-        LedgerIndex::QUIET,
-        IndexRow::STYLE_DISABLED,
-        null,
-    ]);
-    expect(
-        $index->get_row_json_data(ledgerEntry(EntryKind::AttemptStarted))
-    )->toHaveKey(LedgerIndex::QUIET, true);
-    expect(
-        $index->get_row_json_data(
-            ledgerEntry(EntryKind::Captured, ['amount' => 100])
-        )
-    )->toHaveKey(LedgerIndex::QUIET, false);
-});
-
-it(
     'shows the order, a search box and pages in the stand-alone module',
     function (): void {
         $manager = new LedgerManager();
 
-        expect(ledgerColumns($manager))->toBe(['order', 'kind']);
+        expect(ledgerColumns($manager))->toBe([
+            'order',
+            'method',
+            'status',
+            'amount',
+            'provider',
+        ]);
         expect($manager->index->paginator)->not->toBeNull();
         expect($manager->index->searcher)->not->toBeNull();
         expect($manager->header[0])->toBeInstanceOf(Search::class);
@@ -390,7 +353,12 @@ it(
         expect($manager)->toBeInstanceOf(LedgerManager::class);
         assert($manager instanceof LedgerManager);
         expect($inline->restrict_by_foreign_key)->toBe('order');
-        expect(ledgerColumns($manager))->toBe(['kind']);
+        expect(ledgerColumns($manager))->toBe([
+            'method',
+            'status',
+            'amount',
+            'provider',
+        ]);
         expect($manager->index->paginator)->toBeNull();
         expect($manager->header)->toBe([]);
         expect($manager->footer)->toBe([]);
@@ -404,12 +372,18 @@ it(
         InlineManager::create($manager)->set_foreign_key('order');
         $manager->preprocess_request();
 
-        expect(ledgerColumns($manager))->toBe(['order', 'kind']);
+        expect(ledgerColumns($manager))->toBe([
+            'order',
+            'method',
+            'status',
+            'amount',
+            'provider',
+        ]);
         expect($manager->index->paginator)->not->toBeNull();
     }
 );
 
-it('words its rows in the request\'s language', function (): void {
+it('words entries and methods in the request\'s language', function (): void {
     Response::$language = 'nl';
 
     expect(
@@ -672,4 +646,435 @@ it('leaves every line empty for a row that is no order', function (): void {
         assert($line !== null && $line['value'] !== null);
         expect($line['value'](new stdClass()))->toBeNull();
     }
+});
+
+/**
+ * A time on the day the ledger's payments start, as the ledger stores it.
+ */
+function ledgerTime(string $time, string $day = '2026-12-16'): int
+{
+    $timestamp = strtotime($day . ' ' . $time);
+    assert(is_int($timestamp));
+
+    return $timestamp;
+}
+
+/**
+ * A payment's row on the ledger: its first entry, an attempt Mollie started
+ * at 08:37 on `tr_1` unless told otherwise, with the later entries kept for
+ * it as LedgerPayment::query() keeps a page's.
+ *
+ * @param array<string, mixed> $fields The first entry's.
+ */
+function ledgerPayment(
+    array $fields = [],
+    PaymentEntry ...$later
+): LedgerPayment {
+    $payment = new LedgerPayment();
+    $payment->provider = 'mollie';
+    $payment->payment_id = 'tr_1';
+    $payment->kind = EntryKind::AttemptStarted->value;
+    $payment->created = ledgerTime('08:37');
+
+    foreach ($fields as $field => $value) {
+        $payment->$field = $value;
+    }
+
+    LedgerPayment::remember([$payment, ...$later]);
+
+    return $payment;
+}
+
+/**
+ * What the stand-alone module's row says for a payment: each column's
+ * value, with its note, style and links.
+ *
+ * @return array<mixed>
+ */
+function ledgerRow(LedgerPayment $payment): array
+{
+    return (new LedgerManager())->index->get_row_json_data($payment);
+}
+
+/**
+ * An order as the ledger reads it: its row id and public reference.
+ */
+function ledgerOrder(int $id, ?string $reference = null): Order
+{
+    $order = new Order();
+    $order->id = $id;
+    $order->order_id = $reference;
+
+    return $order;
+}
+
+it(
+    'lists a row per payment, its first entry, the newest first',
+    function (): void {
+        $manager = new LedgerManager();
+
+        expect($manager->model)->toBe(LedgerPayment::class);
+        expect($manager->where)->toBe([LedgerPayment::FIRST_ENTRY]);
+        expect(LedgerPayment::FIRST_ENTRY)->toBe(
+            'NOT EXISTS (SELECT 1 FROM `ecommerce_payment_entry` AS `earlier`' .
+                ' WHERE `earlier`.`provider` = `ecommerce_payment_entry`.`provider`' .
+                ' AND `earlier`.`payment_id` = `ecommerce_payment_entry`.`payment_id`' .
+                ' AND `earlier`.`id` < `ecommerce_payment_entry`.`id`)'
+        );
+        expect($manager->index->sorter)->toBeInstanceOf(StaticSorter::class);
+        expect($manager->index->sorter?->get_sql_order_by($manager))->toBe(
+            '`ecommerce_payment_entry`.`id` DESC'
+        );
+        expect($manager->index->paginator?->per_page)->toBe(25);
+        expect($manager->index->group_by)->toBeNull();
+    }
+);
+
+it(
+    'searches the payment id, the order and a reference on any of its entries',
+    function (): void {
+        $manager = new LedgerManager();
+        $searcher = $manager->index->searcher;
+
+        expect($searcher)->toBeInstanceOf(PaymentSearcher::class);
+        assert($searcher instanceof PaymentSearcher);
+
+        expect($searcher->get_sql_test($manager, 're_1'))->toBe([
+            '`ecommerce_payment_entry`.`payment_id` LIKE ?' .
+            ' OR `ecommerce_payment_entry`.`order` LIKE ?' .
+            ' OR `ecommerce_order`.`order_id` LIKE ?' .
+            ' OR EXISTS (SELECT 1 FROM `ecommerce_payment_entry` AS `entry`' .
+            ' WHERE `entry`.`provider` = `ecommerce_payment_entry`.`provider`' .
+            ' AND `entry`.`payment_id` = `ecommerce_payment_entry`.`payment_id`' .
+            ' AND `entry`.`reference` LIKE ?)',
+            '%re_1%',
+            '%re_1%',
+            '%re_1%',
+            '%re_1%',
+        ]);
+    }
+);
+
+it('shows a paid payment on one row', function (): void {
+    $payment = ledgerPayment(
+        ['order' => ledgerOrder(7, '2026-0001')],
+        ledgerEntry(EntryKind::Captured, [
+            'created' => ledgerTime('08:37'),
+            'amount' => 17465,
+            'method' => 'bancontact',
+            'reference' => 'tr_1',
+        ]),
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:38'),
+            'status' => 'paid',
+        ])
+    );
+
+    expect(ledgerRow($payment))->toMatchArray([
+        'created' => ledgerTime('08:37'),
+        'order' => '7 · 2026-0001',
+        'method' => 'Bancontact',
+        'method__note' =>
+            '08:37 started → 08:37 received € 174,65 → 08:38 mollie: paid',
+        'method__external_link' => null,
+        'status' => 'Paid',
+        'status__style' => StringView::STYLE_LABEL_SUCCESS,
+        'amount' => '€ 174,65',
+        'provider' => 'Mollie',
+        'provider__note' => 'tr_1',
+    ]);
+});
+
+it('shows a failed attempt without a method or money', function (): void {
+    // The provider names the method only once money comes in.
+    $payment = ledgerPayment(
+        [],
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:39'),
+            'status' => 'failed',
+        ])
+    );
+
+    expect(ledgerRow($payment))->toMatchArray([
+        'method' => '—',
+        'method__note' => '08:37 started → 08:39 mollie: failed',
+        'status' => 'Failed',
+        'status__style' => StringView::STYLE_LABEL_ERROR,
+        'amount' => '—',
+    ]);
+});
+
+it('reads the outcome off the status reported last', function (
+    string $status,
+    string $outcome,
+    string $style
+): void {
+    $payment = ledgerPayment(
+        [],
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:38'),
+            'status' => 'pending',
+        ]),
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:39'),
+            'status' => $status,
+        ]),
+        // A status the package does not know leaves the last one standing.
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:40'),
+            'status' => 'authorized',
+        ])
+    );
+
+    expect(ledgerRow($payment))->toMatchArray([
+        'status' => $outcome,
+        'status__style' => $style,
+    ]);
+})->with([
+    'paid' => ['paid', 'Paid', StringView::STYLE_LABEL_SUCCESS],
+    'pending' => ['pending', 'Waiting', StringView::STYLE_LABEL_DEFAULT],
+    'failed' => ['failed', 'Failed', StringView::STYLE_LABEL_ERROR],
+    'canceled' => ['canceled', 'Canceled', StringView::STYLE_LABEL_DISABLED],
+    'expired' => ['expired', 'Expired', StringView::STYLE_LABEL_DISABLED],
+    'refunded' => ['refunded', 'Refunded', StringView::STYLE_LABEL_WARNING],
+    'partially refunded' => [
+        'partially_refunded',
+        'Partly refunded',
+        StringView::STYLE_LABEL_WARNING,
+    ],
+]);
+
+it(
+    'calls a payment without a status received once money came in, else open',
+    function (): void {
+        $received = ledgerPayment([
+            'provider' => 'manual',
+            'payment_id' => 'manual_1',
+            'kind' => EntryKind::Captured->value,
+            'amount' => 5000,
+            'method' => 'cash',
+        ]);
+
+        expect(ledgerRow($received))->toMatchArray([
+            'method' => 'Cash',
+            'method__note' => '08:37 received € 50,00',
+            'status' => 'Received',
+            'status__style' => StringView::STYLE_LABEL_SUCCESS,
+            'amount' => '€ 50,00',
+            'provider' => 'Manual',
+            'provider__note' => 'manual_1',
+        ]);
+
+        expect(ledgerRow(ledgerPayment()))->toMatchArray([
+            'status' => 'Open',
+            'status__style' => StringView::STYLE_LABEL_DEFAULT,
+        ]);
+    }
+);
+
+it('calls an attempt the shop abandoned canceled', function (
+    PaymentEntry ...$reported
+): void {
+    $payment = ledgerPayment(
+        [],
+        ...[
+            ...$reported,
+            ledgerEntry(EntryKind::AttemptAbandoned, [
+                'created' => ledgerTime('08:45'),
+            ]),
+        ]
+    );
+
+    expect(ledgerRow($payment))->toMatchArray([
+        'status' => 'Canceled',
+        'status__style' => StringView::STYLE_LABEL_DISABLED,
+        'amount' => '—',
+    ]);
+})->with([
+    'without a status' => [],
+    'after a pending report' => [
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:38'),
+            'status' => 'pending',
+        ]),
+    ],
+]);
+
+it(
+    'reads an abandoned attempt that money came in on by the usual rule',
+    function (): void {
+        $abandoned = ledgerEntry(EntryKind::AttemptAbandoned, [
+            'created' => ledgerTime('08:45'),
+        ]);
+        $captured = ledgerEntry(EntryKind::Captured, [
+            'created' => ledgerTime('08:50'),
+            'amount' => 5000,
+        ]);
+
+        expect(
+            ledgerRow(ledgerPayment([], $abandoned, $captured))
+        )->toMatchArray([
+            'status' => 'Received',
+            'status__style' => StringView::STYLE_LABEL_SUCCESS,
+            'amount' => '€ 50,00',
+        ]);
+
+        expect(
+            ledgerRow(
+                ledgerPayment(
+                    [],
+                    $abandoned,
+                    $captured,
+                    ledgerEntry(EntryKind::StatusReported, [
+                        'created' => ledgerTime('08:51'),
+                        'status' => 'paid',
+                    ])
+                )
+            )
+        )->toMatchArray([
+            'status' => 'Paid',
+            'status__style' => StringView::STYLE_LABEL_SUCCESS,
+        ]);
+    }
+);
+
+it(
+    'sums the money a payment kept: captured, less refunds and chargebacks, plus reversals',
+    function (): void {
+        $payment = ledgerPayment(
+            [],
+            ledgerEntry(EntryKind::Captured, [
+                'created' => ledgerTime('08:38'),
+                'amount' => 10000,
+            ]),
+            ledgerEntry(EntryKind::Refunded, [
+                'created' => ledgerTime('09:00'),
+                'amount' => 2000,
+            ]),
+            ledgerEntry(EntryKind::RefundReversed, [
+                'created' => ledgerTime('09:05'),
+                'amount' => 2000,
+            ]),
+            ledgerEntry(EntryKind::Chargeback, [
+                'created' => ledgerTime('10:00', '2026-12-18'),
+                'amount' => 1000,
+            ])
+        );
+
+        expect($payment->received())->toBe(9000);
+        expect(ledgerRow($payment))->toMatchArray([
+            'amount' => '€ 90,00',
+            // A step on another day than the start carries its date.
+            'method__note' =>
+                '08:37 started → 08:38 received € 100,00 → 09:00 refunded −€ 20,00' .
+                ' → 09:05 refund reversed € 20,00 → 18/12 10:00 charged back −€ 10,00',
+        ]);
+    }
+);
+
+it('calls a credit credited, with no money received', function (): void {
+    $credit = ledgerPayment([
+        'provider' => 'coupon',
+        'payment_id' => 'credit_1',
+        'kind' => EntryKind::Credited->value,
+        'amount' => 2000,
+    ]);
+
+    expect($credit->received())->toBe(0);
+    expect(ledgerRow($credit))->toMatchArray([
+        'status' => 'Credited',
+        'status__style' => StringView::STYLE_LABEL_DEFAULT,
+        'amount' => '—',
+        'method__note' => '08:37 credited € 20,00',
+    ]);
+});
+
+it(
+    'links the payment to its provider\'s dashboard once one is registered',
+    function (): void {
+        $payment = ledgerPayment();
+
+        PaymentDashboard::register(
+            'mollie',
+            static fn(string $id): string => 'https://dashboard.test/' . $id
+        );
+
+        expect(ledgerRow($payment)['method__external_link'])->toBe(
+            'https://dashboard.test/tr_1'
+        );
+    }
+);
+
+it(
+    'links the order to the shop\'s order page once one is registered, escaped',
+    function (): void {
+        $payment = ledgerPayment(['order' => ledgerOrder(7, '<b>&')]);
+
+        expect(ledgerRow($payment)['order'])->toBe('7 · &lt;b&gt;&amp;');
+
+        OrderPage::register(
+            static fn(Order $order): string => '/backend/orders/edit:' .
+                $order->id .
+                '/payments:' .
+                $order->id .
+                '/?a="b"'
+        );
+
+        expect(ledgerRow($payment)['order'])->toBe(
+            '<a href="/backend/orders/edit:7/payments:7/?a=&quot;b&quot;">7 · &lt;b&gt;&amp;</a>'
+        );
+
+        // An entry filed under no order reads as the empty mark.
+        expect(
+            ledgerRow(ledgerPayment(['order' => null]))['order']
+        )->toBeNull();
+    }
+);
+
+it('treats an order link that answers nothing as none', function (): void {
+    OrderPage::register(static fn(Order $order): string => '');
+
+    expect(OrderPage::url(ledgerOrder(7)))->toBeNull();
+    expect(
+        ledgerRow(ledgerPayment(['order' => ledgerOrder(7)]))['order']
+    )->toBe('7');
+
+    OrderPage::forget();
+
+    expect(OrderPage::url(ledgerOrder(7)))->toBeNull();
+});
+
+it('words the payment row in the request\'s language', function (): void {
+    Response::$language = 'nl';
+
+    $payment = ledgerPayment(
+        [],
+        ledgerEntry(EntryKind::Captured, [
+            'created' => ledgerTime('08:38'),
+            'amount' => 1250,
+            'method' => 'pointofsale',
+            'card_label' => 'Maestro',
+        ]),
+        ledgerEntry(EntryKind::StatusReported, [
+            'created' => ledgerTime('08:38'),
+            'status' => 'canceled',
+        ]),
+        ledgerEntry(EntryKind::AttemptAbandoned, [
+            'created' => ledgerTime('08:39'),
+        ])
+    );
+
+    expect(ledgerRow($payment))->toMatchArray([
+        'method' => 'Betaalterminal (Maestro)',
+        'method__note' =>
+            '08:37 gestart → 08:38 ontvangen € 12,50' .
+            ' → 08:38 mollie: betaling geannuleerd → 08:39 stopgezet',
+        'status' => 'Geannuleerd',
+    ]);
+
+    $manager = new LedgerManager();
+    expect($manager->title)->toBe('Betalingsjournaal');
+    expect($manager->intro)->toBe(
+        'Elke betaling, de nieuwste eerst, zoals de winkel ze vastlegde.'
+    );
 });
