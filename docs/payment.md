@@ -207,9 +207,10 @@ $ledger->rebalance($order); // writes balance only
 `BalanceChanged` when the balance it wrote differs from the one the order
 held, and nothing else. A paid order whose total rose stays `paid` and owes the difference;
 whether that is a problem is the shop's call, not the status's. The next
-`recompute()` (a later report) derives as usual, and since the rule reads
-refunds rather than the balance, money short of a raised total never reads as
-refunded.
+`recompute()` (a later report, a credit, part of the difference received)
+keeps it `paid`: once somebody paid for an order, money decides, not its
+current attempt. Since the rule reads refunds rather than the balance, money
+short of a raised total never reads as refunded either.
 
 `getBalance()` reads the column alone, so a label never disagrees with a
 filter. `balanceFromEntries()` works the figure out from the entries
@@ -488,6 +489,8 @@ $outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettle
 
 `abandon($order)` ends the order's live attempt (`Order::hasLiveAttempt()`:
 it has one, and the status is still `pending`). Without one it does nothing.
+A top-up attempt on a paid order is not live by that test, since the order
+reads `paid`, so `abandon()` leaves it; `Order::hasPaymentUnderWay()` sees it.
 
 A gateway that can withdraw a payment at its provider implements the
 optional `CancelsPaymentInterface`:
@@ -591,21 +594,32 @@ The method is the provider's own vocabulary, unchecked. The admin's
 write. There is no setter. The rule is checked top to bottom, and the first
 row that matches decides:
 
-| Entries say                                                                                    | Status                                                                                     |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| A capture, and net ≥ the order's total                                                         | `paid`                                                                                     |
-| The current attempt captured, or there is no current attempt: paid > 0 and paid − returned ≤ 0 | `refunded`                                                                                 |
-| ...the same, returned > 0                                                                      | `partially_refunded`                                                                       |
-| ...the same, anything else (including no capture at all)                                       | `paid` (or `pending` when nothing was ever captured)                                       |
-| The current attempt captured nothing of its own                                                | `canceled` once it was abandoned, else that attempt's last reported status, else `pending` |
+| Entries say                                                                                                                                        | Status                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A capture, and net ≥ the order's total                                                                                                             | `paid`                                                                                     |
+| A current attempt that captured nothing of its own, and nobody has paid for the order: no capture, or money captured and every cent of it returned | `canceled` once it was abandoned, else that attempt's last reported status, else `pending` |
+| Otherwise money decides: nothing captured                                                                                                          | `pending`                                                                                  |
+| ...paid > 0 and paid − returned ≤ 0                                                                                                                | `refunded`                                                                                 |
+| ...returned > 0                                                                                                                                    | `partially_refunded`                                                                       |
+| ...anything else                                                                                                                                   | `paid`                                                                                     |
 
 The first row covers a free order: a €0 capture keeps net 0 ≥ total 0, so the
-order is paid. The last row covers a re-placed order waiting on its new
+order is paid. The second row covers a re-placed order waiting on its new
 attempt. The old attempts' money still counts toward the figures, but it does
 not describe an order that is waiting to be paid again. A fully refunded order
 that is re-placed reads `pending` (or whatever its new attempt reports). Once
 it pays again it reads `paid`, not `partially_refunded`, because net covers
 the total.
+
+"Nobody has paid for it" is `Order::isPaidFor()` answering false, the same
+money test [re-placement](orders.md#re-placement) reads: paid less returned,
+not net, so a credit never makes an order unpaid. Once somebody has paid,
+money decides whatever the current attempt says. An order paid around its
+attempt (the link expired, the customer paid cash) whose total is then
+raised stays `paid` when a later report, a credit or part of the difference
+recomputes it; a new attempt for the difference (a top-up) leaves it `paid`
+while it runs and when it pays. Neither moves the status, so neither fires
+`PaymentExpired` or a second `Paid`.
 
 Which figures each row reads matters once an order is
 [credited](#credits) or its total changes after payment:

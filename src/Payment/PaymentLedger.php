@@ -719,9 +719,10 @@ class PaymentLedger
 
     /**
      * The status the entries say (D7a in docs/payment.md): paid in full
-     * wins; otherwise money decides only when the current attempt captured
-     * or there is none; otherwise the current attempt's last report does —
-     * canceled once it was abandoned.
+     * wins; otherwise money decides once somebody paid for the order
+     * ({@see Order::isPaidFor()}), the current attempt captured, or there is
+     * none; otherwise the current attempt's last report does — canceled once
+     * it was abandoned.
      *
      * @param Order $order
      * @return PaymentStatus
@@ -762,8 +763,9 @@ class PaymentLedger
         }
 
         // A re-placed order awaiting payment, or a fresh attempt: the old
-        // attempts' money does not describe it.
-        if ($current !== '' && !$currentCaptured) {
+        // attempts' money does not describe it. Once somebody paid for it, a
+        // later attempt (a top-up) or report does not take it back.
+        if ($current !== '' && !$currentCaptured && !$order->isPaidFor()) {
             return $status;
         }
 
