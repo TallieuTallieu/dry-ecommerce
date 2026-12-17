@@ -231,15 +231,15 @@ admin\Router::$modules[] = new dry\admin\Portal('shop', 'Shop', [
 
 The list, newest first, 25 to a page:
 
-| Column  | Shows                                                   |
-| ------- | ------------------------------------------------------- |
-| Code    | The code a customer types, with a copy button.          |
-| Type    | Percentage or fixed amount.                             |
-| Value   | `7.5%`, or the fixed amount in units.                   |
-| Balance | What is left on a fixed coupon; empty for a percentage. |
-| Uses    | `uses / max_uses`, or the count alone when unlimited.   |
-| Valid   | `always`, `from …`, `until …`, or both dates.           |
-| Note    | The shop's own note.                                    |
+| Column  | Shows                                                                                                  |
+| ------- | ------------------------------------------------------------------------------------------------------ |
+| Code    | The code a customer types, with a copy button.                                                         |
+| Type    | Percentage or fixed amount.                                                                            |
+| Value   | `7.5%`, or the fixed amount in units.                                                                  |
+| Balance | What is left on a fixed coupon; empty for a percentage.                                                |
+| Uses    | `uses / max_uses`, or the count alone when unlimited.                                                  |
+| Valid   | `always`, `from …`, `until …`, or both dates, in the shop's [timezone](installation.md#configuration). |
+| Note    | The shop's own note.                                                                                   |
 
 The search box matches the code (through `ecommerce_discount_code`) and the
 note.

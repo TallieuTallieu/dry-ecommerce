@@ -28,6 +28,7 @@ use dry\orm\Manager;
 use Tnt\Ecommerce\Admin\CouponManager;
 use Tnt\Ecommerce\Admin\CouponRedemptionManager;
 use Tnt\Ecommerce\Admin\CouponSearcher;
+use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\CouponCodeRefused;
 use Tnt\Ecommerce\CouponTakesNothing;
 use Tnt\Ecommerce\Discount\CouponType;
@@ -245,6 +246,31 @@ it('shows a coupon\'s value, balance, uses and validity', function (): void {
     $fixed->starts = null;
     expect(CouponManager::validity($fixed))->toBe('until 30/06/2026');
 });
+
+it(
+    'shows a coupon\'s days in the shop\'s timezone, not PHP\'s',
+    function (): void {
+        $default = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        Clock::setTimezone(new DateTimeZone('Europe/Brussels'));
+
+        try {
+            // 22:00 UTC on 31 May is already 1 June in Brussels.
+            $coupon = Coupon::fixed(2500);
+            $coupon->starts = (int) strtotime('2026-05-31 22:00:00 UTC');
+            $coupon->ends = (int) strtotime(
+                '2026-06-30 23:59:59 Europe/Brussels'
+            );
+
+            expect(CouponManager::validity($coupon))->toBe(
+                '01/06/2026 – 30/06/2026'
+            );
+        } finally {
+            Clock::setTimezone(null);
+            date_default_timezone_set($default);
+        }
+    }
+);
 
 it('shows a redemption\'s order, amount and shortfall', function (): void {
     $order = new Order();

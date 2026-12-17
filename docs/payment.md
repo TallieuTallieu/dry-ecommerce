@@ -188,7 +188,7 @@ since, leave it off and a pending order owes its whole total too.
 it next to the payment status, so a new order never holds an empty balance.
 Every ledger write path ends in `recompute()`, which
 writes the balance before it derives the status; so does a refusal that
-leaves no attempt. It is written on its own (`UPDATE … SET balance`), never
+leaves no attempt. It is written on its own (`UPDATE … SET balance, updated`), never
 through `save()`, so a webhook's copy of the order cannot put back what staff
 changed meanwhile.
 
@@ -243,8 +243,9 @@ placed order.
   `save()`.
 
 The package writes this way itself: `Cart::place()` saves only the columns it
-freezes (a new order is inserted whole), and `PaymentLedger::start()` only
-`payment_id`.
+freezes (a new order is inserted whole), `PaymentLedger::start()` only
+`payment_id`, and `Order::setCustomer()` and `setFulfillment()` only
+`customer` and `fulfillment_method`.
 
 > [!important] Upgrading
 > Save a project's own columns **before** `place()`. A column set in
