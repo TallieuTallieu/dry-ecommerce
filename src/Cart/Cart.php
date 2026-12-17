@@ -536,8 +536,9 @@ class Cart implements CartInterface, TotalingInterface
     /**
      * What a voucher can pay this cart with: its balance, plus what it took
      * toward the cart's linked order while that order is still re-placeable
-     * — the visitor back from the gateway — since re-placing gives that
-     * back before it takes again. See docs/discounts.md#vouchers.
+     * — the visitor back from the gateway — since re-placing it with
+     * place() gives that back before it takes again; checkout() places a new
+     * order and gives nothing back. See docs/discounts.md#vouchers.
      *
      * @param Coupon $voucher
      * @return int Cents.

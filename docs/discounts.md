@@ -457,9 +457,12 @@ It is refused for the same reasons as any shipped coupon (not started,
 expired, used up, `Empty` once its balance is spent, below its minimum), and
 re-checked on every read: an emptied voucher pays nothing. Back from the
 gateway, while the cart's order can still be re-placed, what the voucher
-took toward it counts as its balance again: re-placing gives that
-back and takes it anew. So the cart shows the voucher, what it pays and the
-amount due as before placing, and typing its code again is no refusal.
+took toward it counts as its balance again: re-placing that order with
+`place()` gives that back and takes it anew. So the cart shows the voucher,
+what it pays and the amount due as before placing, and typing its code again
+is no refusal. `checkout()` places a new order instead and gives nothing
+back, so the voucher pays only what its balance still holds: re-place with
+`place()` when the visitor comes back from the gateway.
 
 The slot belongs to the storage, through the optional
 `Tnt\Ecommerce\Contracts\HoldsVoucherInterface` (`getVoucher()`,
