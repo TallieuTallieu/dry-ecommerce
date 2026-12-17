@@ -42,6 +42,7 @@ use Tnt\Ecommerce\Payment\NullPayment;
 use Tnt\Ecommerce\Payment\PaymentLedger;
 use Tnt\Ecommerce\Revisions\AddBalanceToOrderTable;
 use Tnt\Ecommerce\Revisions\AddBoxToAddresses;
+use Tnt\Ecommerce\Revisions\AddCanceledAtToOrderTable;
 use Tnt\Ecommerce\Revisions\AddCartLifecycleColumns;
 use Tnt\Ecommerce\Revisions\AddFulfillmentAttributesToOrderTable;
 use Tnt\Ecommerce\Revisions\AddFulfillmentReductionToOrderTable;
@@ -138,6 +139,7 @@ class EcommerceServiceProvider extends ServiceProvider
                 MakeOrderStateDefaultDraft::class,
                 MakeOrderBalanceNotNull::class,
                 AddOrderDetailColumns::class,
+                AddCanceledAtToOrderTable::class,
             ]);
 
             /** @var MigrationManager $manager */

@@ -81,7 +81,10 @@ class CancelOrderAction extends Execute
 
         if ($refusal === null) {
             try {
-                $this->ledger->cancel($order);
+                if (!$this->ledger->cancel($order)) {
+                    // Canceled meanwhile, by another request.
+                    $refusal = 'it already was.';
+                }
             } catch (NotPlaced) {
                 $refusal = 'it is a draft, never placed.';
             }

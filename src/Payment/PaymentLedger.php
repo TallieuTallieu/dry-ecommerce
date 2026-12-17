@@ -13,7 +13,10 @@ use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\Events\OrderEvents;
+use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
+use Tnt\Ecommerce\Events\Order\Credited;
+use Tnt\Ecommerce\Events\Order\MoneyReceived;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCanceled;
 use Tnt\Ecommerce\Events\Order\PaymentExpired;
@@ -245,6 +248,7 @@ class PaymentLedger
             }
 
             $this->write($entry);
+            $this->announce($order, $entry);
 
             $written[$key] = true;
         }
@@ -437,41 +441,60 @@ class PaymentLedger
     }
 
     /**
-     * Cancel a placed order: its state becomes canceled and its balance is
-     * rewritten in the same write, since a canceled order owes nothing — all
-     * the money it kept reads as to give back. Dispatches {@see Canceled}
-     * once, from the call whose write canceled the order; canceling again,
-     * here or in another request, rewrites the balance alone. Moves no status
-     * and writes no money. Record what goes back next: a refund through the
+     * Cancel a placed order: its state becomes canceled, `canceled_at` now,
+     * and its balance is rewritten in the same write, since a canceled order
+     * owes nothing — all the money it kept reads as to give back. Only the
+     * call whose write canceled the order dispatches, {@see BalanceChanged}
+     * when the balance moved, then {@see Canceled}; canceling again, here or
+     * in another request, rewrites the balance alone. Moves no status and
+     * writes no money. Record what goes back next: a refund through the
      * gateway, or {@see credit()} for a discount code. See
      * docs/orders.md#canceling-an-order.
      *
      * @param Order $order
-     * @return void
+     * @param string|null $reason Why, in the shop's own words; only
+     *                            {@see Canceled} carries it.
+     * @param string|null $by Who, as free text, e.g. "Jan (admin)"; only
+     *                        {@see Canceled} carries it.
+     * @return bool Whether this call canceled it
      *
      * @throws NotPlaced For a draft.
      */
-    public function cancel(Order $order): void
-    {
+    public function cancel(
+        Order $order,
+        ?string $reason = null,
+        ?string $by = null
+    ): bool {
         $order->forgetPaymentEntries();
 
         if ($order->getState() === OrderState::Draft) {
             throw NotPlaced::order($order);
         }
 
+        $before = $order->balance;
+        $canceledAt = $order->canceled_at;
+
         // The balance reads the state: set it first, and both land in one
         // write — never a canceled order still owing its total.
         $order->state = OrderState::Canceled->value;
+        $order->canceled_at = $this->clock->now()->getTimestamp();
         $balance = $order->balanceFromEntries();
         $order->balance = $balance;
 
         if (!$this->writeCancel($order, $balance)) {
+            // Another call canceled it, at its own time.
+            $order->canceled_at = $canceledAt;
             $this->writeBalance($order, $balance);
 
-            return;
+            return false;
         }
 
-        $this->events->dispatch(new Canceled($order));
+        $this->balanceMoved($order, $before, $balance);
+        $this->events->dispatch(
+            new Canceled($order, $reason, $by, $order->canceled_at)
+        );
+
+        return true;
     }
 
     /**
@@ -508,7 +531,8 @@ class PaymentLedger
      * or nothing less the money kept once canceled — into `balance`. Neither
      * derives nor moves the status, so call it after changing an order's
      * total: the order stays paid while the balance says what is owed or to
-     * give back. See docs/payment.md#the-balance.
+     * give back. Dispatches {@see BalanceChanged} when it differs from the
+     * balance the order held. See docs/payment.md#the-balance.
      *
      * @param Order $order
      * @return void
@@ -516,10 +540,57 @@ class PaymentLedger
     public function rebalance(Order $order): void
     {
         $order->forgetPaymentEntries();
+        $before = $order->balance;
         $balance = $order->balanceFromEntries();
 
         $this->writeBalance($order, $balance);
         $order->balance = $balance;
+        $this->balanceMoved($order, $before, $balance);
+    }
+
+    /**
+     * Dispatch {@see BalanceChanged} when the balance written differs from
+     * the one the order held. An order that held none, never saved, has
+     * nothing to compare.
+     *
+     * @param Order $order
+     * @param int|string|null $before As the order held it.
+     * @param int $after
+     * @return void
+     */
+    private function balanceMoved(
+        Order $order,
+        int|string|null $before,
+        int $after
+    ): void {
+        if ($before === null || (int) $before === $after) {
+            return;
+        }
+
+        $this->events->dispatch(
+            new BalanceChanged($order, (int) $before, $after)
+        );
+    }
+
+    /**
+     * Dispatch {@see MoneyReceived} for a capture just written, or
+     * {@see Credited} for a credit; nothing for any other kind.
+     *
+     * @param Order $order
+     * @param PaymentEntry $entry
+     * @return void
+     */
+    private function announce(Order $order, PaymentEntry $entry): void
+    {
+        $event = match ($entry->kind) {
+            EntryKind::Captured->value => new MoneyReceived($order, $entry),
+            EntryKind::Credited->value => new Credited($order, $entry),
+            default => null,
+        };
+
+        if ($event !== null) {
+            $this->events->dispatch($event);
+        }
     }
 
     /**
@@ -703,6 +774,7 @@ class PaymentLedger
         $entry->reference = $movement->reference;
         $entry->method = $method;
         $this->write($entry);
+        $this->announce($order, $entry);
 
         $this->recompute($order);
     }
@@ -798,8 +870,8 @@ class PaymentLedger
     }
 
     /**
-     * Write the state canceled and the balance together, `updated` from the
-     * ledger's clock with them, only while the row
+     * Write the state canceled, the balance and the order's `canceled_at`
+     * together, `updated` from the ledger's clock with them, only while the row
      * is placed — neither canceled nor a draft, '' being a draft too; a
      * project's own word counts as placed — the same compare-and-set as
      * {@see moveStatus()}, so of two requests canceling the same order only
@@ -815,10 +887,11 @@ class PaymentLedger
         return Connection::get()->update_query(
             'UPDATE `' .
                 Order::get_full_table_name() .
-                '` SET state = ?, balance = ?, updated = ? WHERE id = ?' .
-                ' AND state NOT IN (?, ?, ?)',
+                '` SET state = ?, balance = ?, canceled_at = ?, updated = ?' .
+                ' WHERE id = ? AND state NOT IN (?, ?, ?)',
             OrderState::Canceled->value,
             $balance,
+            $order->canceled_at,
             $this->clock->now()->getTimestamp(),
             (int) $order->id,
             '',

@@ -78,26 +78,39 @@ back until it has gone back.
 ```php
 $ledger = \Tnt\Ecommerce\Facade\Shop::ledger(); // the container's PaymentLedger
 
-$ledger->cancel($order); // state canceled, balance −net
+$ledger->cancel($order, 'Out of stock', 'Jan (admin)'); // true: this call canceled it
 $ledger->credit($order, $order->getNet(), 'coupon', $code); // a code for it
+
+$order->getCanceledAt(); // when, in unix time
 ```
 
-`PaymentLedger::cancel(Order $order): void` writes the state `canceled` and
-the balance, and dispatches `Canceled`:
+`PaymentLedger::cancel(Order $order, ?string $reason = null, ?string $by = null): bool`
+writes the state `canceled`, `canceled_at` and the balance, and dispatches
+`Canceled`. It answers `true` only for the call that canceled the order:
 
 - **Only a placed order.** A draft throws `Tnt\Ecommerce\NotPlaced`: it owes
   nothing and has nothing to cancel; so does an empty state, which reads as
   a draft. A state word of the project's own reads as placed and cancels.
-- **One write.** The state and the balance land in one
-  `UPDATE … SET state, balance, updated … WHERE state NOT IN ('', 'draft', 'canceled')`,
+- **One write.** The state, the balance and `canceled_at` (now, from the
+  ledger's clock) land in one
+  `UPDATE … SET state, balance, canceled_at, updated … WHERE state NOT IN ('', 'draft', 'canceled')`,
   never through `save()`: a canceled order never still owes its total, and a
   webhook's newer status is never put back. Do not `save()` a copy of the
   order loaded before the cancel either: it would put `placed` back.
 - **`Canceled` once.** Only the call whose write canceled the order
-  dispatches it. Canceling again — the same request, another one at the
-  same moment, a double click — rewrites the balance alone and dispatches
-  nothing. Inside [`OrderLock::run()`](#locking-an-order) it goes out after
-  the commit, as every order event does; see [Events](events.md).
+  dispatches it, after `BalanceChanged` when the balance moved, and answers
+  `true`. Canceling again — the same request, another one at the same
+  moment, a double click — rewrites the balance alone, dispatches nothing and
+  answers `false`; `canceled_at` keeps the first time. Inside
+  [`OrderLock::run()`](#locking-an-order) the events go out after the
+  commit, as every order event does; see [Events](events.md).
+- **Why and who, on the event.** `$reason` and `$by` are free text, kept on
+  `Canceled` (`getReason()`, `getBy()`) and not in a column: a shop that
+  wants them later writes them down from its listener. `getCanceledAt()`
+  on the event is the `canceled_at` written.
+- **`canceled_at`.** `Order::getCanceledAt()` reads it, `null` while the
+  order stands. An order canceled before the column existed reads `null`
+  too: nothing backfills it.
 - **No status, no money.** The payment status stays what the payment did
   (`paid`, `pending`, …) and no ledger entry is written.
 
@@ -289,7 +302,8 @@ Placing an order that is already placed (not canceled) but **not paid** — noth
 on any attempt, or every captured cent returned — is legal and re-freezes the
 same order: its old lines
 are deleted, the cart's current lines copied fresh, the money re-frozen, the
-reference kept, and `Created` re-fired. This is the asynchronous-gateway
+reference kept, and `Created` re-fired, its `isReplacement()` answering
+true. This is the asynchronous-gateway
 shape: place → payment fails → the basket is still there → the customer edits
 it and accepts again, and no sibling order is ever born.
 
@@ -805,7 +819,9 @@ The order events, when each goes out and what a listener's throw does:
 `Created` fires before payment, so a listener on it must not assume the order
 was paid for — send the confirmation mail from `Paid`. And because a
 re-placed order announces itself again, a `Created` listener must be
-idempotent per order id.
+idempotent per order id; `isReplacement()` tells the two apart. Placing
+dispatches no `BalanceChanged`: `Created` stands for the balance placing
+wrote.
 
 ## Testing checkout without a database
 

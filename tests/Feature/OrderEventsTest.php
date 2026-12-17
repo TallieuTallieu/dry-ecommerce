@@ -33,6 +33,7 @@ use Tnt\Ecommerce\Cart\InMemoryCartStorage;
 use Tnt\Ecommerce\Contracts\OrderInterface;
 use Tnt\Ecommerce\Contracts\PaymentGatewayInterface;
 use Tnt\Ecommerce\EcommerceServiceProvider;
+use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Created;
 use Tnt\Ecommerce\Events\Order\OrderEvent;
@@ -522,7 +523,7 @@ it(
         $ledger->cancel($lock->orders[12]);
 
         expect($cameToNothing)->toBe(0);
-        expect($heard)->toBe([Canceled::class]);
+        expect($heard)->toBe([BalanceChanged::class, Canceled::class]);
     }
 );
 

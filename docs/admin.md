@@ -245,16 +245,17 @@ $this->index->add_component(CancelOrderAction::link($cancel));
 It answers with a message, never an API error, since the header offers it on
 every order:
 
-| Order                      | Message                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------ |
-| canceled, money kept       | Order 2600012 canceled. € 100,00 was paid and is not refunded: refund it at the provider or credit it. |
-| canceled, nothing kept     | Order 2600012 canceled.                                                                                |
-| already canceled           | Order 2600012 was not canceled: it already was.                                                        |
-| a draft                    | Order #12 was not canceled: it is a draft, never placed.                                               |
-| refused by the shop's rule | Order 2600012 was not canceled: _the rule's reason_                                                    |
+| Order                          | Message                                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| canceled, money kept           | Order 2600012 canceled. € 100,00 was paid and is not refunded: refund it at the provider or credit it. |
+| canceled, nothing kept         | Order 2600012 canceled.                                                                                |
+| already canceled, or meanwhile | Order 2600012 was not canceled: it already was.                                                        |
+| a draft                        | Order #12 was not canceled: it is a draft, never placed.                                               |
+| refused by the shop's rule     | Order 2600012 was not canceled: _the rule's reason_                                                    |
 
-The order is named by its reference, or `#` and its row id before it has
-one. The money kept is `getNet()`. The shop's rule runs only on an order not
+"Meanwhile" is another request canceling it after the page was drawn:
+`cancel()` answered `false`. The order is named by its reference, or `#`
+and its row id before it has one. The money kept is `getNet()`. The shop's rule runs only on an order not
 canceled yet. `link($cancel)` is the action's link in a `Conditional` on
 `state` not `canceled`.
 
