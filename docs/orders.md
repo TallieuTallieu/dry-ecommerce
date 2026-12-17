@@ -352,6 +352,13 @@ Two consequences:
   that maps _any_ refund to `refunded` would otherwise end an order's life
   over a goodwill gesture. See
   [the two kinds of refund](payment.md#the-two-kinds-of-refund).
+- **A voucher's take does not refuse while the payment is under way.**
+  `isRePlaceable()` and `isPaidFor()` leave it out then. Re-placing abandons
+  that payment first, which gives the voucher back, then freezes the order
+  again and takes from the basket's voucher anew; the cart shows that take
+  as the voucher's own until then. An order a voucher paid alone
+  (`isPaidByVoucher()`) refuses, a top-up under way or not. See
+  [Vouchers](payment.md#vouchers).
 
 ## The two records of the customer
 

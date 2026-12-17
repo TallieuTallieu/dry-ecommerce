@@ -31,6 +31,12 @@ class PaymentEntry extends Model
     const TABLE = 'ecommerce_payment_entry';
 
     /**
+     * The provider a voucher's take and its give-back are filed under.
+     * {@see \Tnt\Ecommerce\Payment\PaymentLedger::PROVIDER_VOUCHER} is it.
+     */
+    public const PROVIDER_VOUCHER = 'voucher';
+
+    /**
      * @var array<string, string>
      */
     public static $special_fields = [
@@ -97,6 +103,52 @@ class PaymentEntry extends Model
     public function getCouponId(): ?int
     {
         return $this->coupon === null ? null : (int) $this->coupon;
+    }
+
+    /**
+     * Whether it is a voucher's take: a capture under
+     * {@see PROVIDER_VOUCHER}. Given back or not; see
+     * {@see unreversedCaptures()}.
+     *
+     * @return bool
+     */
+    public function isVoucherTake(): bool
+    {
+        return $this->provider === self::PROVIDER_VOUCHER &&
+            $this->kind === EntryKind::Captured->value;
+    }
+
+    /**
+     * The `captured` entries among $entries, in their order, less those a
+     * `capture_reversed` of the same provider and reference undid: a
+     * reversed capture reads as never captured.
+     *
+     * @param iterable<PaymentEntry> $entries
+     * @return list<PaymentEntry>
+     */
+    public static function unreversedCaptures(iterable $entries): array
+    {
+        $reversed = [];
+        $captures = [];
+
+        foreach ($entries as $entry) {
+            if ($entry->kind === EntryKind::CaptureReversed->value) {
+                $reversed[$entry->provider . "\0" . $entry->reference] = true;
+            }
+
+            if ($entry->kind === EntryKind::Captured->value) {
+                $captures[] = $entry;
+            }
+        }
+
+        return array_values(
+            array_filter(
+                $captures,
+                static fn(PaymentEntry $capture): bool => !isset(
+                    $reversed[$capture->provider . "\0" . $capture->reference]
+                )
+            )
+        );
     }
 
     /**

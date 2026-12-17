@@ -25,7 +25,6 @@ use Tnt\Ecommerce\Facade\Shop;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Order\OrderUuid;
 use Tnt\Ecommerce\Payment\EntryKind;
-use Tnt\Ecommerce\Payment\PaymentLedger;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 use Tnt\Ecommerce\Repository\PaymentEntryRepository;
@@ -793,15 +792,54 @@ class Order extends Model implements OrderInterface, TotalingInterface
      * attempt, and not every cent of it went back. A €0 capture counts — a
      * free order is paid. A voucher's take counts too, except while a
      * payment is under way ({@see hasPaymentUnderWay()}): it was taken for
-     * that payment, and re-placing gives it back. The money test behind
-     * {@see isRePlaceable()}; the ledger's derive() reads
-     * {@see isPaidForBesidesVouchers()}. See docs/payment.md.
+     * that payment, and re-placing gives it back. A voucher that paid the
+     * order whole always does ({@see isPaidByVoucher()}). The money test
+     * behind {@see isRePlaceable()}; the ledger's derive() reads
+     * {@see isPaidForBesidesVouchers()} and {@see isPaidByVoucher()}. See
+     * docs/payment.md.
      *
      * @return bool
      */
     public function isPaidFor(): bool
     {
-        return $this->paidFor(!$this->hasPaymentUnderWay());
+        return $this->isPaidByVoucher() ||
+            $this->paidFor(!$this->hasPaymentUnderWay());
+    }
+
+    /**
+     * Whether a voucher paid the order whole when it was placed: a take,
+     * not given back, that reported its own payment paid. Only a take that
+     * covered the order does ({@see
+     * \Tnt\Ecommerce\Payment\PaymentLedger::takeVoucher()}); a partial one
+     * reports nothing. Somebody paid for the order then, whatever its total
+     * or a later attempt (a top-up) says. See docs/payment.md#vouchers.
+     *
+     * @return bool
+     */
+    public function isPaidByVoucher(): bool
+    {
+        $reported = [];
+
+        foreach ($this->getPaymentEntries() as $entry) {
+            if (
+                $entry->provider === PaymentEntry::PROVIDER_VOUCHER &&
+                $entry->kind === EntryKind::StatusReported->value &&
+                $entry->getStatus() === PaymentStatus::Paid
+            ) {
+                $reported[$entry->payment_id] = true;
+            }
+        }
+
+        foreach ($this->getCaptures() as $capture) {
+            if (
+                $capture->isVoucherTake() &&
+                isset($reported[$capture->payment_id])
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -831,10 +869,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
         $captured = false;
 
         foreach ($this->getCaptures() as $capture) {
-            if (
-                !$vouchers &&
-                $capture->provider === PaymentLedger::PROVIDER_VOUCHER
-            ) {
+            if (!$vouchers && $capture->isVoucherTake()) {
                 continue;
             }
 
@@ -1050,26 +1085,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     public function getCaptures(): array
     {
-        $reversed = [];
-
-        foreach ($this->getPaymentEntries() as $entry) {
-            if ($entry->kind === EntryKind::CaptureReversed->value) {
-                $reversed[$entry->provider . "\0" . $entry->reference] = true;
-            }
-        }
-
-        $captures = [];
-
-        foreach ($this->getPaymentEntries() as $entry) {
-            if (
-                $entry->kind === EntryKind::Captured->value &&
-                !isset($reversed[$entry->provider . "\0" . $entry->reference])
-            ) {
-                $captures[] = $entry;
-            }
-        }
-
-        return $captures;
+        return PaymentEntry::unreversedCaptures($this->getPaymentEntries());
     }
 
     /**

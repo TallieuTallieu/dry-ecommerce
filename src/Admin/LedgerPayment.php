@@ -187,24 +187,7 @@ final class LedgerPayment extends PaymentEntry
      */
     public function hasCapture(): bool
     {
-        $reversed = [];
-
-        foreach ($this->entries() as $entry) {
-            if ($entry->kind === EntryKind::CaptureReversed->value) {
-                $reversed[(string) $entry->reference] = true;
-            }
-        }
-
-        foreach ($this->entries() as $entry) {
-            if (
-                $entry->kind === EntryKind::Captured->value &&
-                !isset($reversed[(string) $entry->reference])
-            ) {
-                return true;
-            }
-        }
-
-        return false;
+        return self::unreversedCaptures($this->entries()) !== [];
     }
 
     /**

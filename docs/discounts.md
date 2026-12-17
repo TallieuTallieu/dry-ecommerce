@@ -442,7 +442,7 @@ the order from its balance, as a capture.
 
 A cart holds one discount and one voucher beside it. `applyCode()` puts a
 voucher's code in the voucher's slot and leaves the discount in force, and
-the other way round:
+the other way round. `addDiscount()` routes a code row in hand the same way:
 
 ```php
 $cart->applyCode('SUMMER10'); // the discount
@@ -455,16 +455,20 @@ $cart->removeVoucher();
 
 It is refused for the same reasons as any shipped coupon (not started,
 expired, used up, `Empty` once its balance is spent, below its minimum), and
-re-checked on every read: an emptied voucher pays nothing.
+re-checked on every read: an emptied voucher pays nothing. Back from the
+gateway, while the cart's order can still be re-placed, what the voucher
+took toward it counts as its balance again: re-placing gives that
+back and takes it anew. So the cart shows the voucher, what it pays and the
+amount due as before placing, and typing its code again is no refusal.
 
 The slot belongs to the storage, through the optional
 `Tnt\Ecommerce\Contracts\HoldsVoucherInterface` (`getVoucher()`,
 `setVoucher()`). Every storage the package ships implements it, the row
 storages in `ecommerce_cart.voucher` (a foreign key to
 `ecommerce_discount_code`, `ON DELETE SET NULL`). A shop's own storage
-without it cannot hold a voucher: `applyCode()` throws a `LogicException`
-naming the storage for a voucher's code, and takes every other code as
-before.
+without it cannot hold a voucher: `applyCode()` and `addDiscount()` throw a
+`LogicException` naming the storage for a voucher's code, and take every
+other code as before.
 
 ### Paying with it
 

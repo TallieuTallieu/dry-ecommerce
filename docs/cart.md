@@ -23,11 +23,15 @@ $refused = $cart->applyCode($typed); // null, or why not — see docs/discounts.
 $cart->addDiscount($discountCode); // a code row already in hand
 $discountCode = $cart->getDiscount();
 $cart->removeDiscount();
+$voucherCode = $cart->getVoucher(); // a voucher, in a slot of its own; or null
+$cart->removeVoucher();
 
 $subTotal = $cart->getSubTotal();
 $total = $cart->getTotal();
 $reduction = $cart->getReduction();
 $tax = $cart->getTax();
+$voucherPayment = $cart->getVoucherPayment(); // what the voucher pays of the total
+$amountDue = $cart->getAmountDue(); // the total less that
 
 $order = $cart->checkout($customer); // or checkout() — a guest, no customer row
 $order = $cart->place($draft); // place an existing draft — see docs/orders.md
@@ -56,6 +60,13 @@ the decision where the knowledge to make it lives.
 
 `applyCode($typed)` puts a typed code on the cart or answers a `RefusedCode`
 saying why not — see [Discounts](discounts.md#applying-one).
+
+A [voucher](discounts.md#vouchers)'s code goes to a slot of its own beside
+the discount, from `applyCode()` and `addDiscount()` alike. It takes nothing
+off: `getTotal()` and `getTax()` stay as they are, `getVoucherPayment()`
+says what it pays at placing, its balance up to the total, and
+`getAmountDue()` the total less that. Back from the gateway, before
+re-placing, they read as before placing.
 
 ## What a coupon takes off
 
@@ -293,6 +304,10 @@ key a storage looks a line up by.
 Writing either of the first two with no cart row yet **creates** one — the
 same rule as `add()`. A shop with its own storage implementation adds these on
 upgrade; see [What changed from 1.x](from-1x.md).
+
+The voucher's slot is the optional `HoldsVoucherInterface` (`getVoucher()`,
+`setVoucher()`). Every shipped storage implements it; a cart whose storage
+does not throws a `LogicException` for a voucher's code.
 
 `InMemoryCartStorage` implements the whole contract in an array, which is
 what lets everything above run in a unit test with no session, cookie or

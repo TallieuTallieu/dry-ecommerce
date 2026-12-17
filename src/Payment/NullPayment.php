@@ -25,7 +25,8 @@ class NullPayment implements PaymentInterface
      * "Take" the payment: settled on the spot, under an id minted per call
      * so a re-placement is a new attempt with a capture of its own. Charges
      * what is still due ({@see Order::getOutstanding()}), so a voucher's
-     * part is not charged twice.
+     * part is not charged twice; another class's order its total, as only
+     * the package's {@see Order} can hold a voucher's take.
      *
      * @param OrderInterface $order
      * @return PaymentOutcome

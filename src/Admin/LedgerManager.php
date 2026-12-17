@@ -622,9 +622,10 @@ class LedgerManager extends Manager
 
     /**
      * Where the payment ended up, a reversed capture read as never
-     * captured: `canceled` once the shop abandoned it, until money comes
-     * in; else the status the provider reported last; with none,
-     * `received` once money came in, `credited` for a credit, else `open`.
+     * captured: `canceled` once the shop abandoned it, or every capture on
+     * it was reversed (a voucher's take given back), until money comes in;
+     * else the status the provider reported last; with none, `received`
+     * once money came in, `credited` for a credit, else `open`.
      *
      * @param LedgerPayment $payment
      * @return string A status's value, `received`, `credited` or `open`.
@@ -633,7 +634,11 @@ class LedgerManager extends Manager
     {
         $captured = $payment->hasCapture();
 
-        if (!$captured && $payment->has(EntryKind::AttemptAbandoned)) {
+        if (
+            !$captured &&
+            ($payment->has(EntryKind::AttemptAbandoned) ||
+                $payment->has(EntryKind::CaptureReversed))
+        ) {
             return PaymentStatus::Canceled->value;
         }
 

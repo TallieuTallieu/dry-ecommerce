@@ -27,6 +27,7 @@ use Tests\Support\NoVoucherCartStorage;
 use Tnt\Ecommerce\Account\GuestUserResolver;
 use Tnt\Ecommerce\Cart\Cart;
 use Tnt\Ecommerce\Cart\InMemoryCartStorage;
+use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Contracts\OrderInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\CouponTakesNothing;
@@ -35,12 +36,15 @@ use Tnt\Ecommerce\Discount\CouponType;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Fulfillment\InMemoryAttributeStorage;
 use Tnt\Ecommerce\Model\DiscountCode;
+use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\Movement;
 use Tnt\Ecommerce\Payment\NullPayment;
 use Tnt\Ecommerce\Payment\PaymentLedger;
 use Tnt\Ecommerce\Payment\PaymentOutcome;
+use Tnt\Ecommerce\Payment\PaymentRedirect;
 use Tnt\Ecommerce\Payment\PaymentReport;
 use Tnt\Ecommerce\Payment\PaymentSettled;
 use Tnt\Ecommerce\Payment\PaymentStatus;
@@ -98,6 +102,38 @@ function voucherCheckout(int $balance, PaymentInterface $payment): array
     $storage->setVoucher($code);
 
     return [$cart, $ledger, $voucher, $dispatcher, $storage];
+}
+
+/**
+ * An asynchronous gateway that keeps what it was asked to charge: the
+ * order's outstanding when pay() ran.
+ *
+ * @return PaymentInterface&object{charged: list<int>}
+ */
+function chargingGateway(): PaymentInterface
+{
+    return new class implements PaymentInterface {
+        /**
+         * @var list<int>
+         */
+        public array $charged = [];
+
+        public function provider(): string
+        {
+            return 'fake';
+        }
+
+        public function pay(OrderInterface $order): PaymentOutcome
+        {
+            assert($order instanceof Order);
+            $this->charged[] = $order->getOutstanding();
+
+            return new PaymentRedirect(
+                'tr_fake_' . count($this->charged),
+                'https://pay.example/checkout'
+            );
+        }
+    };
 }
 
 /**
@@ -241,6 +277,36 @@ describe('the cart', function (): void {
         expect($cart->getAmountDue())->toBe(10000);
     });
 
+    it('puts a voucher code added in hand in its own slot', function (): void {
+        [, $code] = voucherOf(2000);
+        [$cart, $storage] = makeCart();
+        $cart->add(new FakeBuyable('1', 10000));
+
+        $cart->addDiscount($code);
+
+        expect($storage->getVoucher())->toBe($code);
+        expect($storage->getDiscount())->toBeNull();
+        expect($cart->getVoucher())->toBe($code);
+        expect($cart->getVoucherPayment())->toBe(2000);
+
+        $cart = new Cart(
+            new Shop(new InMemoryAttributeStorage()),
+            new NoVoucherCartStorage(),
+            new FakePayment(),
+            new GuestUserResolver(),
+            new InMemoryPaymentLedger(new Dispatcher()),
+            new FakeRedirector()
+        );
+
+        expect(fn() => $cart->addDiscount($code))->toThrow(
+            LogicException::class,
+            'The cart cannot hold a voucher: its storage, ' .
+                NoVoucherCartStorage::class .
+                ', does not implement Tnt\Ecommerce\Contracts\HoldsVoucherInterface.'
+        );
+        expect($cart->getDiscount())->toBeNull();
+    });
+
     it('refuses a voucher code without a slot for it', function (): void {
         [, $code] = voucherOf(2000);
 
@@ -287,7 +353,7 @@ describe('placing', function (): void {
             $placement = $cart->placeWithoutRedirect($order);
 
             expect($payment->paid)->toBe([]);
-            expect($ledger->kinds())->toBe(['captured']);
+            expect($ledger->kinds())->toBe(['captured', 'status_reported']);
 
             $take = $ledger->written[0];
             expect($take->provider)->toBe(PaymentLedger::PROVIDER_VOUCHER);
@@ -295,6 +361,13 @@ describe('placing', function (): void {
             expect($take->getMethod())->toBe('voucher');
             expect($take->getCouponId())->toBe((int) $voucher->id);
             expect($take->payment_id)->toBe($take->reference);
+
+            // Paid whole, the take reports its payment paid.
+            $report = $ledger->written[1];
+            expect($report->provider)->toBe(PaymentLedger::PROVIDER_VOUCHER);
+            expect($report->payment_id)->toBe($take->payment_id);
+            expect($report->getStatus())->toBe(PaymentStatus::Paid);
+            expect($report->getCouponId())->toBe((int) $voucher->id);
 
             expect($ledger->voucherBalances[(int) $voucher->id])->toBe(5000);
             expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
@@ -465,6 +538,92 @@ describe('placing', function (): void {
     );
 
     it(
+        'shows the voucher back from the gateway, and re-placing charges the same',
+        function (): void {
+            $payment = chargingGateway();
+            [$cart, $ledger, $voucher, , $storage] = voucherCheckout(
+                3000,
+                $payment
+            );
+
+            // As a request reads it: the voucher loaded afresh, its balance
+            // as the ledger left it.
+            $code = new class extends DiscountCode {
+                public ?InMemoryCoupon $voucher = null;
+
+                public ?InMemoryPaymentLedger $ledger = null;
+
+                public function get_coupon(): CouponInterface
+                {
+                    assert($this->voucher !== null && $this->ledger !== null);
+                    $this->voucher->balance =
+                        $this->ledger->voucherBalances[
+                            (int) $this->voucher->id
+                        ];
+
+                    return $this->voucher;
+                }
+            };
+            $code->voucher = $voucher;
+            $code->ledger = $ledger;
+            $code->code = 'GIFT';
+            $storage->setVoucher($code);
+
+            $cart->checkout();
+            $order = $cart->placed();
+
+            expect($payment->charged)->toBe([7000]);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(0);
+
+            // Back from the gateway, the payment still under way: the take
+            // counts as the voucher's own, as re-placing gives it back.
+            expect($cart->getVoucher())->toBe($code);
+            expect($cart->getVoucherPayment())->toBe(3000);
+            expect($cart->getAmountDue())->toBe(7000);
+            expect($cart->applyCode('gift'))->toBeNull();
+
+            $cart->removeVoucher();
+            $cart->addDiscount($code);
+
+            expect($cart->getVoucher())->toBe($code);
+
+            $cart->place($order);
+
+            expect($payment->charged)->toBe([7000, 7000]);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(0);
+            expect($order->getPaid())->toBe(3000);
+            expect($order->getOutstanding())->toBe(7000);
+        }
+    );
+
+    it(
+        'gives the voucher back on restart(), and charges the whole outstanding',
+        function (): void {
+            $payment = chargingGateway();
+            [$cart, $ledger, $voucher] = voucherCheckout(3000, $payment);
+
+            $cart->checkout();
+            $order = $cart->placed();
+
+            $ledger->restart($order, $payment);
+
+            // restart() does not take again: only re-placing reads the
+            // basket's voucher.
+            expect($ledger->kinds())->toBe([
+                'captured',
+                'attempt_started',
+                'attempt_abandoned',
+                'capture_reversed',
+                'attempt_started',
+            ]);
+            expect($payment->charged)->toBe([7000, 10000]);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(3000);
+            expect($order->getPaid())->toBe(0);
+            expect($order->getOutstanding())->toBe(10000);
+        }
+    );
+
+    it(
         'gives the voucher back when the gateway withdraws the payment',
         function (): void {
             $gateway = new CancelingGateway();
@@ -537,6 +696,9 @@ describe('the status', function (): void {
         $report = $ledger->takeVoucher($order, $voucher);
 
         expect($report?->movements[0]->amount)->toBe(3000);
+        // Short of the total, the take reports nothing.
+        expect($ledger->kinds())->toBe(['captured']);
+        expect($order->isPaidByVoucher())->toBeFalse();
         expect($order->payment_id)->toBeNull();
         expect($order->hasCapture())->toBeTrue();
         expect($ledger->derive($order))->toBe(PaymentStatus::Pending);
@@ -544,6 +706,93 @@ describe('the status', function (): void {
         expect($order->getBalance())->toBe(7000);
         expect($paid->count)->toBe(0);
     });
+
+    it(
+        'keeps an order a voucher paid alone paid once its total is raised',
+        function (Closure $recompute): void {
+            [$cart, $ledger, , $dispatcher] = voucherCheckout(
+                15000,
+                new FakePayment()
+            );
+            $paid = countPaid($dispatcher);
+            $order = new InMemoryOrder();
+            $cart->placeWithoutRedirect($order);
+
+            // Staff added a line: the voucher paid the old total, not this.
+            $order->total = 12000;
+            $ledger->rebalance($order);
+            $recompute($ledger, $order);
+
+            // It owes the difference (a credit given back on top).
+            expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
+            expect($order->getBalance())->toBe(2000 + $order->getCredited());
+            expect($order->isRePlaceable())->toBeFalse();
+            expect($paid->count)->toBe(1);
+
+            // A new attempt for the difference (a top-up) leaves it paid.
+            $ledger->start(
+                $order,
+                'fake',
+                new PaymentRedirect('tr_2', 'https://pay.example/tr_2')
+            );
+
+            expect($order->hasPaymentUnderWay())->toBeTrue();
+            expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
+            expect($order->isRePlaceable())->toBeFalse();
+
+            reportOn($ledger, $order, PaymentStatus::Paid, [
+                new Movement(EntryKind::Captured, 'cap_2', 2000),
+            ]);
+
+            expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
+            expect($order->getBalance())->toBe($order->getCredited());
+            expect($paid->count)->toBe(1);
+        }
+    )->with([
+        'a recompute' => [
+            fn(
+                InMemoryPaymentLedger $ledger,
+                InMemoryOrder $order
+            ) => $ledger->recompute($order),
+        ],
+        'a credit' => [
+            fn(
+                InMemoryPaymentLedger $ledger,
+                InMemoryOrder $order
+            ) => $ledger->credit($order, 500, 'coupon', 'GIFT-1'),
+        ],
+    ]);
+
+    it(
+        'keeps the voucher that paid the order whole when a top-up is abandoned',
+        function (): void {
+            [$cart, $ledger, $voucher] = voucherCheckout(
+                15000,
+                new FakePayment()
+            );
+            $order = new InMemoryOrder();
+            $cart->placeWithoutRedirect($order);
+            $order->total = 12000;
+            $ledger->rebalance($order);
+            $ledger->start(
+                $order,
+                'fake',
+                new PaymentRedirect('tr_2', 'https://pay.example/tr_2')
+            );
+
+            $ledger->abandon($order);
+
+            expect(
+                array_map(
+                    static fn(PaymentEntry $entry): string => $entry->kind,
+                    $order->getPaymentEntries()
+                )
+            )->not->toContain(EntryKind::CaptureReversed->value);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(5000);
+            expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
+            expect($order->isPaidByVoucher())->toBeTrue();
+        }
+    );
 
     it(
         'reads a failed attempt beside a partial take as failed',
@@ -579,7 +828,7 @@ it('books no take when the entry cannot be written', function (): void {
     $ledger = new class (new Dispatcher()) extends PaymentLedger {
         public int $balance = 3000;
 
-        protected function takeBalance(int $coupon, int $amount): int
+        protected function takeCouponBalance(int $coupon, int $amount): int
         {
             $taken = min($this->balance, $amount);
             $this->balance -= $taken;
@@ -587,7 +836,7 @@ it('books no take when the entry cannot be written', function (): void {
             return $taken;
         }
 
-        protected function restoreBalance(int $coupon, int $amount): void
+        protected function restoreCouponBalance(int $coupon, int $amount): void
         {
             $this->balance += $amount;
         }

@@ -40,23 +40,26 @@ how it was paid. The columns:
 | Received | The money it kept: captured, less refunded and charged back, plus what was reversed. A credit is no money received.                                    |
 | Provider | The provider, and under it the payment id.                                                                                                             |
 
-The **outcome** is the status the provider reported last. A payment it reported
+The **outcome** is the status the provider reported last; a voucher's take
+that paid the order whole reports **Paid** itself. A payment it reported
 no status for reads **Received** once money came in on it, else **Open**.
-An attempt the shop abandoned reads **Canceled** whatever was reported, until money comes in on it.
+An attempt the shop abandoned, or a payment whose every capture was reversed (a
+[voucher's take given back](payment.md#vouchers)), reads **Canceled** whatever
+was reported, until money comes in on it.
 A credit (a `credited` entry, e.g. a coupon's) reads **Credited**.
 
-| Outcome         | From                  | Label   |
-| --------------- | --------------------- | ------- |
-| Paid            | `paid`                | green   |
-| Received        | no status, a capture  | green   |
-| Waiting         | `pending`             | neutral |
-| Open            | no status, no capture | neutral |
-| Credited        | a credit              | neutral |
-| Failed          | `failed`              | red     |
-| Canceled        | `canceled`, abandoned | muted   |
-| Expired         | `expired`             | muted   |
-| Refunded        | `refunded`            | orange  |
-| Partly refunded | `partially_refunded`  | orange  |
+| Outcome         | From                                          | Label   |
+| --------------- | --------------------------------------------- | ------- |
+| Paid            | `paid`                                        | green   |
+| Received        | no status, a capture                          | green   |
+| Waiting         | `pending`                                     | neutral |
+| Open            | no status, no capture                         | neutral |
+| Credited        | a credit                                      | neutral |
+| Failed          | `failed`                                      | red     |
+| Canceled        | `canceled`, abandoned, every capture reversed | muted   |
+| Expired         | `expired`                                     | muted   |
+| Refunded        | `refunded`                                    | orange  |
+| Partly refunded | `partially_refunded`                          | orange  |
 
 The **timeline** is every entry of the payment, oldest first, as a time and
 a step: `08:37 started → 08:37 received € 174,65 → 08:37 mollie: paid`. A

@@ -157,7 +157,7 @@ final class InMemoryPaymentLedger extends PaymentLedger
      * @param int $amount
      * @return int
      */
-    protected function takeBalance(int $coupon, int $amount): int
+    protected function takeCouponBalance(int $coupon, int $amount): int
     {
         $taken = max(0, min($this->voucherBalances[$coupon] ?? 0, $amount));
 
@@ -173,7 +173,7 @@ final class InMemoryPaymentLedger extends PaymentLedger
      * @param int $amount
      * @return void
      */
-    protected function restoreBalance(int $coupon, int $amount): void
+    protected function restoreCouponBalance(int $coupon, int $amount): void
     {
         $this->voucherBalances[$coupon] =
             ($this->voucherBalances[$coupon] ?? 0) + $amount;

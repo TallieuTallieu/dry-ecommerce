@@ -68,6 +68,24 @@ _Avoid_: Withdrawn link, canceled attempt
 ## Discounts
 
 **Coupon balance**:
-What is left to spend on a fixed coupon. It belongs to the coupon, never to an
-order.
+What is left to spend on a fixed coupon or a voucher. It belongs to the
+coupon, never to an order: a voucher's takes lower it, its give-backs raise
+it again.
 _Avoid_: Balance (that is an order's), credit, remaining value
+
+**Voucher**:
+A coupon worth money: its code pays an order at placing, from its coupon
+balance, and takes nothing off the total or the VAT base.
+_Avoid_: Fixed coupon (a reduction), credit, gift card (one use of it)
+
+**Take**:
+What a voucher paid toward an order at placing: a capture under the provider
+`voucher`, its coupon balance lowered by as much.
+_Avoid_: Redemption (a reduction coupon's), voucher payment (the cart's
+figure before placing)
+
+**Give-back**:
+A take undone: a `capture_reversed` under the take's reference, the money
+back on the coupon balance. It reads as if the take never happened; it is
+no refund and no credit.
+_Avoid_: Refund, credit, to give back (an order's payment position)

@@ -9,8 +9,9 @@ use Tnt\Ecommerce\Model\DiscountCode;
 /**
  * A cart storage with a slot for a voucher's code, beside the discount's: a
  * voucher pays, it takes nothing off, so a cart holds one of each. Optional
- * beside {@see CartStorageInterface}; a cart whose storage lacks it refuses a
- * voucher code. See docs/discounts.md#vouchers.
+ * beside {@see CartStorageInterface}; a cart whose storage lacks it throws a
+ * \LogicException for a voucher's code, from applyCode() and addDiscount().
+ * See docs/discounts.md#vouchers.
  */
 interface HoldsVoucherInterface
 {

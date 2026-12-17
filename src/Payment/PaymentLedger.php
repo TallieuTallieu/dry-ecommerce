@@ -52,7 +52,7 @@ class PaymentLedger
      * The provider a voucher's take is filed under ({@see takeVoucher()}),
      * and the method its capture carries.
      */
-    public const PROVIDER_VOUCHER = 'voucher';
+    public const PROVIDER_VOUCHER = PaymentEntry::PROVIDER_VOUCHER;
 
     private OrderEvents $events;
 
@@ -340,8 +340,11 @@ class PaymentLedger
      * then a fresh attempt through $gateway, recorded as {@see start()}
      * records a placement's. The order keeps its lines, total and reference.
      * The abandoned attempt's events go out before pay() is called, the new
-     * attempt's with start(). Redirects nowhere: the caller sends the visitor
-     * on, or mails a redirect's address. See docs/payment.md#paying-again.
+     * attempt's with start(). A voucher's take toward the abandoned attempt
+     * goes back with it and is not taken again, so pay() charges the whole
+     * outstanding: only re-placing takes from the basket's voucher anew.
+     * Redirects nowhere: the caller sends the visitor on, or mails a
+     * redirect's address. See docs/payment.md#paying-again.
      *
      * @param Order $order
      * @param PaymentInterface $gateway
@@ -462,9 +465,12 @@ class PaymentLedger
      * off the voucher's balance in one statement, so two orders paying with
      * one voucher at once never spend more than it holds, and book what it
      * took as a capture under {@see PROVIDER_VOUCHER}, method `voucher`, the
-     * coupon on the entry. Then recompute: a take that covers the order pays
-     * it, and dispatches Paid; a partial one leaves it pending for the
-     * gateway to charge the rest ({@see Order::getOutstanding()}). See
+     * coupon on the entry. A take that covers the order also reports it
+     * paid, a `status_reported` under its reference, so the order stays paid
+     * once its total is raised ({@see Order::isPaidByVoucher()}). Then
+     * recompute: a take that covers the order pays it, and dispatches Paid;
+     * a partial one reports nothing and leaves it pending for the gateway to
+     * charge the rest ({@see Order::getOutstanding()}). See
      * docs/payment.md#vouchers.
      *
      * @param Order $order
@@ -483,14 +489,15 @@ class PaymentLedger
         ): ?PaymentReport {
             $order->forgetPaymentEntries();
 
-            $due = min($order->getTotal(), $order->balanceFromEntries());
+            $balance = $order->balanceFromEntries();
+            $due = min($order->getTotal(), $balance);
 
             if (!$voucher->isVoucher() || $voucher->id === null || $due <= 0) {
                 return null;
             }
 
             $coupon = (int) $voucher->id;
-            $taken = $this->takeBalance($coupon, $due);
+            $taken = $this->takeCouponBalance($coupon, $due);
 
             if ($taken <= 0) {
                 return null;
@@ -514,12 +521,27 @@ class PaymentLedger
                 $this->write($entry);
             } catch (Throwable $thrown) {
                 // Not booked, so not taken.
-                $this->restoreBalance($coupon, $taken);
+                $this->restoreCouponBalance($coupon, $taken);
 
                 throw $thrown;
             }
 
             $this->announce($order, $entry);
+
+            // Paid whole, the take reports it, so a raised total later
+            // leaves the order paid (Order::isPaidByVoucher()).
+            if ($taken >= $balance) {
+                $paid = $this->entry(
+                    $order,
+                    self::PROVIDER_VOUCHER,
+                    $reference,
+                    EntryKind::StatusReported
+                );
+                $paid->status = PaymentStatus::Paid->value;
+                $paid->coupon = $coupon;
+                $this->write($paid);
+            }
+
             $this->recompute($order);
 
             return new PaymentReport(
@@ -571,7 +593,10 @@ class PaymentLedger
                 }
 
                 if ($entry->coupon !== null) {
-                    $this->restoreBalance($entry->coupon, $take->getAmount());
+                    $this->restoreCouponBalance(
+                        $entry->coupon,
+                        $take->getAmount()
+                    );
                 }
             }
 
@@ -877,8 +902,10 @@ class PaymentLedger
         $attempt = $order->getAttemptStatus();
 
         // A voucher's take short of the total is no payment: the gateway
-        // charges the rest, before or after its attempt starts.
-        $paidFor = $order->isPaidForBesidesVouchers();
+        // charges the rest, before or after its attempt starts. One that
+        // paid the order whole is.
+        $paidFor =
+            $order->isPaidByVoucher() || $order->isPaidForBesidesVouchers();
 
         // A re-placed order awaiting payment, or a fresh attempt: the old
         // attempts' money does not describe it. Once somebody paid for it, a
@@ -1023,7 +1050,9 @@ class PaymentLedger
     /**
      * A voucher's takes on the order paired with an attempt, not given back:
      * those booked after the attempt before it started, up to its own start;
-     * with no attempt named, those after the last one started.
+     * with no attempt named, those after the last one started. A take that
+     * paid the order whole belongs to no attempt: a top-up started after it
+     * comes to nothing without giving it back.
      *
      * @param Order $order
      * @param string|null $paymentId
@@ -1044,24 +1073,29 @@ class PaymentLedger
                 continue;
             }
 
-            if (
-                $entry->provider === self::PROVIDER_VOUCHER &&
-                $entry->kind === EntryKind::Captured->value
-            ) {
+            if ($entry->isVoucherTake()) {
                 $takes[] = $entry;
             }
         }
 
         $captures = $order->getCaptures();
+        $paidWhole = [];
+
+        foreach ($order->getPaymentEntries() as $entry) {
+            if (
+                $entry->provider === PaymentEntry::PROVIDER_VOUCHER &&
+                $entry->kind === EntryKind::StatusReported->value
+            ) {
+                $paidWhole[(string) $entry->payment_id] = true;
+            }
+        }
 
         return array_values(
             array_filter(
                 $takes,
-                static fn(PaymentEntry $take): bool => in_array(
-                    $take,
-                    $captures,
-                    true
-                )
+                static fn(PaymentEntry $take): bool => !isset(
+                    $paidWhole[(string) $take->payment_id]
+                ) && in_array($take, $captures, true)
             )
         );
     }
@@ -1198,7 +1232,7 @@ class PaymentLedger
      * @param int $amount Cents, above 0.
      * @return int Cents taken; 0 when the row is gone, empty or no voucher.
      */
-    protected function takeBalance(int $coupon, int $amount): int
+    protected function takeCouponBalance(int $coupon, int $amount): int
     {
         $connection = Connection::get();
         $statement = $connection->prepare(
@@ -1231,7 +1265,7 @@ class PaymentLedger
      * @param int $amount
      * @return void
      */
-    protected function restoreBalance(int $coupon, int $amount): void
+    protected function restoreCouponBalance(int $coupon, int $amount): void
     {
         Connection::get()->update_query(
             'UPDATE `ecommerce_coupon` SET `balance` = `balance` + ? WHERE `id` = ?',
