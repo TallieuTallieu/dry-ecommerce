@@ -259,6 +259,15 @@ and its row id before it has one. The money kept is `getNet()`. The shop's rule 
 canceled yet. `link($cancel)` is the action's link in a `Conditional` on
 `state` not `canceled`.
 
+**Under the lock.** It cancels inside
+[`OrderLock::run()`](orders.md#locking-an-order), on the order read under
+the lock: the shop's rule, the cancel and the message all read that copy,
+not the one dry loaded. So a payment the webhook settled while the page was
+open is in the money it reports, and the order events go out after the
+commit. Built with `new`, it takes the booted app's `OrderLock`; a lock
+passed as the third argument wins. Where no app booted the package, a
+script or a test, it runs unlocked, on the order it was handed.
+
 ## Coupons
 
 `Tnt\Ecommerce\Admin\CouponManager`. Not bound and not in any portal: a

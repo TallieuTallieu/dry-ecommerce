@@ -10,7 +10,7 @@ Every one extends `Tnt\Ecommerce\Events\Order\OrderEvent`, and
 
 | Event                      | Goes out when                                                                                                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Created`                  | The order was [placed](orders.md#the-place-step), before `pay()`; again on [re-placement](orders.md#re-placement), when `isReplacement()` answers true.                              |
+| `Created`                  | The order was [placed](orders.md#the-place-step), before `pay()`; again on [re-placement](orders.md#re-placement), when `isRePlaced()` answers true.                                 |
 | `MoneyReceived`            | The ledger wrote a capture; `getEntry()` is it. Also on a paid order (a top-up) and on a canceled one.                                                                               |
 | `Credited`                 | [`credit()`](payment.md#credits) wrote a credit; `getEntry()` is it.                                                                                                                 |
 | `BalanceChanged`           | The ledger wrote a [balance](payment.md#the-balance) other than the one the order held; `getBefore()` and `getAfter()`, in cents. Not at placing: `Created` stands for that balance. |
@@ -25,7 +25,15 @@ Every one extends `Tnt\Ecommerce\Events\Order\OrderEvent`, and
 The payment events go out once per change of the status; see
 [deriving the status](payment.md#deriving-the-status). The money events go
 out once per entry written: a replayed report writes nothing and sends
-nothing, and neither does a balance that did not move. The stock events
+nothing, and neither does a balance that did not move.
+
+`BalanceChanged`'s `getBefore()` is the balance on the order the caller
+holds: the copy handed to the ledger, not the row read again. It is exact
+only inside [`OrderLock::run()`](orders.md#locking-an-order), on the copy
+read under the lock, as the payment webhook and the admin's
+[Cancel order](admin.md#cancel-order) run. Outside the lock a stale copy,
+one another request changed since it was read, can report a wrong `before`,
+or a move that request already reported. The stock events
 (`Events\Stock\Incremented`, `Decremented`) are not order events: they go out
 at once, wherever they happen. See [Stock](stock.md).
 

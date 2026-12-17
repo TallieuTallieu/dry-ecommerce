@@ -638,7 +638,10 @@ the call wrote, `Credited` for a credit, and `BalanceChanged` when the
 balance moved. The events, their parent
 `PaymentCameToNothing`, and when they go out — at once, or after an
 [`OrderLock`](orders.md#locking-an-order)'s commit — are in
-[Events](events.md#the-order-events).
+[Events](events.md#the-order-events). `BalanceChanged`'s `before` is the
+balance on the order the caller holds, so it is exact only inside the lock;
+a stale copy outside it can report a wrong `before`, or a move another
+request already reported.
 
 Several things follow from the rule, and none of them needs a transition
 guard:
@@ -832,7 +835,10 @@ registers one webhook route and points it at the handler:
 
 Take the handler from the container, as above: that is how it gets the
 container's `OrderLock`. One built by hand without it applies the report
-unlocked.
+unlocked. Call `handle()` outside a transaction of your own: the lock
+[refuses to start inside one](orders.md#locking-an-order), and throws. A
+subclass that overrides the constructor passes the lock on to the parent's,
+or its webhook runs unlocked too.
 
 `handle()` throws `UnknownPayment` when no attempt carries the id, after
 recording one `unknown_payment` entry. Answer the provider with a 404 and let
