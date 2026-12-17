@@ -1,7 +1,7 @@
 # Admin
 
-The package ships two admin screens: a read-only **Ledger** of every payment
-ledger entry, and **Coupons** for [the shipped coupon](discounts.md#the-shipped-coupon).
+The package ships two admin screens: a read-only **Ledger** of every payment,
+and **Coupons** for [the shipped coupon](discounts.md#the-shipped-coupon).
 It has no Orders screen. A shop builds its own, because what an order screen
 shows is the shop's business; the package hands it
 [a payment position filter](#the-payment-position-filter) and
@@ -27,45 +27,59 @@ asks for the portal never builds it.
 
 ## The Ledger
 
-The entries under a heading per payment (`Mollie · tr_WDqYK6vllg`, and how
-many entries it holds), the newest payment first, its entries oldest first: a
-payment reads top-down as what happened to it. The footer says
-`Grouped by payment` and counts the entries. The columns:
+A row per payment — a provider and its payment id — the newest first. A
+payment's entries make one row: what happened to it reads as a line under
+how it was paid. The columns:
 
-| Column  | Shows                                                                                                                            |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Created | Date and time the entry was written.                                                                                             |
-| Order   | The order's row id, and its public reference (`order_id`) once placed. Only in the stand-alone module.                           |
-| Entry   | What the entry records, as a sentence (below). Under it, the provider's reference for a movement, when it is not the payment id. |
+| Column   | Shows                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Started  | Date and time of the payment's first entry.                                                                                                            |
+| Order    | The order's row id, and its public reference (`order_id`) once placed; a link once [registered](#a-link-to-the-order). Only in the stand-alone module. |
+| Payment  | The method, with a card's brand: `Bancontact`, `Terminal (Mastercard)`. Under it, the timeline (below). A link to the provider's dashboard beside it.  |
+| Outcome  | Where the payment ended up, as a coloured label (below).                                                                                               |
+| Received | The money it kept: captured, less refunded and charged back, plus what was reversed. A credit is no money received.                                    |
+| Provider | The provider, and under it the payment id.                                                                                                             |
 
-| Kind                  | Reads                                                         |
-| --------------------- | ------------------------------------------------------------- |
-| `attempt_started`     | Attempt started, with a link to the provider's dashboard      |
-| `status_reported`     | Mollie reported: Paid (the status's word)                     |
-| `captured`            | Received € 211,99 · Bancontact (the method, and a card brand) |
-| `refunded`            | Refunded −€ 20,00                                             |
-| `refund_reversed`     | Refund reversed € 20,00                                       |
-| `chargeback`          | Charged back −€ 211,99                                        |
-| `chargeback_reversed` | Chargeback reversed € 211,99                                  |
-| `unknown_payment`     | Unknown payment id, with a link to the provider's dashboard   |
-| `attempt_abandoned`   | Attempt abandoned                                             |
+The **outcome** is the status the provider reported last. A payment it reported
+no status for reads **Received** once money came in on it, else **Open**.
 
-An amount is in euros, negative where the money went back to the customer.
-The kinds, providers, statuses and methods are words a project can translate
-or override ([Payment](payment.md#translating-the-packages-words)); a code
-nobody words reads as itself, so a kind added later reads as its code, with
-its amount if it moves money. A card's brand fills its method's word
-(`Terminal (Mastercard)`), or follows it after a middle dot.
-The attempt and the reported statuses are muted, so the money stands out. An
-empty cell reads `-`. The view popup still shows every column as stored.
+| Outcome         | From                  | Label   |
+| --------------- | --------------------- | ------- |
+| Paid            | `paid`                | green   |
+| Received        | no status, a capture  | green   |
+| Waiting         | `pending`             | neutral |
+| Open            | no status, no capture | neutral |
+| Failed          | `failed`              | red     |
+| Canceled        | `canceled`            | muted   |
+| Expired         | `expired`             | muted   |
+| Refunded        | `refunded`            | orange  |
+| Partly refunded | `partially_refunded`  | orange  |
 
-The search box matches the payment id, the reference, the order's row id and
-its public reference. 25 entries to a page; dry's page links carry a count
-of their own beside the footer's.
+The **timeline** is every entry of the payment, oldest first, as a time and
+a step: `08:37 started → 08:37 received € 174,65 → 08:37 mollie: paid`. A
+step that moves money carries the amount, negative where the money went back
+to the customer; a reported status reads as the provider and the status, in
+lower case. A step on another day than the start carries its date
+(`18/12 10:00 charged back −€ 10,00`).
+
+A failed attempt has no method: a provider names it only once money comes in.
+Its Payment cell reads `—`, as does the Received cell of a payment that kept
+no money. An Order cell without an order reads `-`.
+
+Amounts are in euros. Every word — the headers, the outcomes, the steps, the
+providers, statuses and methods — is one a project can translate or override
+([Payment](payment.md#translating-the-packages-words)); a code nobody words
+reads as itself, so a kind added later reads as its code, with its amount if
+it moves money.
+
+The search box matches the payment id, the order's row id and public
+reference, and a reference on any of the payment's entries. 25 payments to a
+page, so a payment is never cut in half. A page reads its payments' entries in
+one query, and their orders in another.
 
 **On an order's page**, inline it through `LedgerManager::onOrder()`: the
-order's entries only, without the Order column, the search box and the pages.
-Every row names the same order, and an order's entries fit on one screen.
+order's payments only, without the Order column, the search box and the pages.
+Every row names the same order, and an order's payments fit on one screen.
 
 ```php
 LedgerManager::onOrder()->set_title('Payments');
@@ -76,9 +90,8 @@ with the trimming done up front. Inlining `new LedgerManager()` by hand keeps
 the stand-alone module's look.
 
 **It cannot write.** The ledger is append-only and `PaymentLedger` is its one
-writer (see [Payment](payment.md#the-ledger)). So the manager has no create,
-delete or multi-delete action. A row opens in an `action\Edit` with
-`'readonly' => true`: a view-only popup, whose save dry's API refuses.
+writer (see [Payment](payment.md#the-ledger)). So the manager has no action at
+all: no create, edit or delete, and a row opens nothing.
 
 ### A link to the provider's dashboard
 
@@ -103,7 +116,30 @@ PaymentDashboard::register(
 
 `PaymentDashboard::url($provider, $paymentId)` answers the URL, or `null` for
 a provider nobody registered; `forget($provider)` unlinks it again. The
-Ledger shows the link once per payment, beside its first entry.
+Ledger shows the link on the payment's row, beside how it was paid.
+
+### A link to the order
+
+The package has no Orders screen, so it links no order until told where the
+shop's admin shows one. Register the link once, beside the Ledger's own line;
+`Tnt\Ecommerce\Admin\OrderPage` hands it the order:
+
+```php
+use Tnt\Ecommerce\Admin\OrderPage;
+use Tnt\Ecommerce\Model\Order;
+
+OrderPage::register(
+    static fn(Order $order): string => '/backend/orders/edit:' .
+        $order->id .
+        '/payments:' .
+        $order->id .
+        '/'
+);
+```
+
+`OrderPage::url($order)` answers the URL, or `null` while nobody registered
+one or the link answered `''`; `forget()` unlinks it again. The Ledger's order
+cell becomes a link to it.
 
 ### The payment summary
 

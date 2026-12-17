@@ -66,4 +66,42 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Terminal de paiement',
     'ecommerce_payment_method_pointofsale_card' => 'Terminal de paiement (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+
+    // The ledger screen: its title, intro and column headers.
+    'ecommerce_ledger_title' => 'Journal des paiements',
+    'ecommerce_ledger_singular' => 'paiement',
+    'ecommerce_ledger_plural' => 'paiements',
+    'ecommerce_ledger_intro' =>
+        'Chaque paiement, le plus récent d\'abord, tel que la boutique l\'a enregistré.',
+    'ecommerce_ledger_column_started' => 'Commencé',
+    'ecommerce_ledger_column_order' => 'Commande',
+    'ecommerce_ledger_column_payment' => 'Paiement',
+    'ecommerce_ledger_column_outcome' => 'Résultat',
+    'ecommerce_ledger_column_received' => 'Reçu',
+    'ecommerce_ledger_column_provider' => 'Prestataire',
+
+    // A payment's outcome on the ledger: the status it was reported last
+    // (by PaymentStatus), else received or open.
+    'ecommerce_payment_outcome_pending' => 'En attente',
+    'ecommerce_payment_outcome_paid' => 'Payé',
+    'ecommerce_payment_outcome_failed' => 'Échoué',
+    'ecommerce_payment_outcome_canceled' => 'Annulé',
+    'ecommerce_payment_outcome_expired' => 'Expiré',
+    'ecommerce_payment_outcome_refunded' => 'Remboursé',
+    'ecommerce_payment_outcome_partially_refunded' => 'Partiellement remboursé',
+    'ecommerce_payment_outcome_received' => 'Reçu',
+    'ecommerce_payment_outcome_open' => 'Ouvert',
+
+    // A ledger entry as a step of a payment's timeline, by EntryKind; a
+    // reported status reads as the provider and the status.
+    'ecommerce_ledger_step_attempt_started' => 'commencé',
+    'ecommerce_ledger_step_captured' => 'reçu',
+    'ecommerce_ledger_step_refunded' => 'remboursé',
+    'ecommerce_ledger_step_refund_reversed' => 'remboursement annulé',
+    'ecommerce_ledger_step_chargeback' => 'rétrofacturé',
+    'ecommerce_ledger_step_chargeback_reversed' => 'rétrofacturation annulée',
+    'ecommerce_ledger_step_unknown_payment' =>
+        'identifiant de paiement inconnu',
+    'ecommerce_ledger_step_credited' => 'crédité',
+    'ecommerce_ledger_step_attempt_abandoned' => 'abandonné',
 ];

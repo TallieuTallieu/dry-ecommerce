@@ -101,7 +101,7 @@ it('ships the same words in English, Dutch and French', function (): void {
     expect(packageKeys('fr'))->toBe(packageKeys('en'));
 });
 
-it('words every status, position and entry kind', function (
+it('words every status, position, entry kind and ledger outcome', function (
     string $language
 ): void {
     $keys = packageKeys($language);
@@ -116,5 +116,25 @@ it('words every status, position and entry kind', function (
 
     foreach (EntryKind::cases() as $kind) {
         expect($keys)->toContain('ecommerce_entry_kind_' . $kind->value);
+
+        // The ledger's timeline words a reported status from the provider
+        // and the status.
+        if ($kind !== EntryKind::StatusReported) {
+            expect($keys)->toContain('ecommerce_ledger_step_' . $kind->value);
+        }
+    }
+
+    foreach (
+        [
+            ...array_map(
+                static fn(PaymentStatus $status): string => $status->value,
+                PaymentStatus::cases()
+            ),
+            'received',
+            'open',
+        ]
+        as $outcome
+    ) {
+        expect($keys)->toContain('ecommerce_payment_outcome_' . $outcome);
     }
 })->with(['en', 'nl', 'fr']);

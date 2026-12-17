@@ -66,4 +66,41 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Terminal',
     'ecommerce_payment_method_pointofsale_card' => 'Terminal (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+
+    // The ledger screen: its title, intro and column headers.
+    'ecommerce_ledger_title' => 'Ledger',
+    'ecommerce_ledger_singular' => 'payment',
+    'ecommerce_ledger_plural' => 'payments',
+    'ecommerce_ledger_intro' =>
+        'Every payment, newest first, as the shop recorded it.',
+    'ecommerce_ledger_column_started' => 'Started',
+    'ecommerce_ledger_column_order' => 'Order',
+    'ecommerce_ledger_column_payment' => 'Payment',
+    'ecommerce_ledger_column_outcome' => 'Outcome',
+    'ecommerce_ledger_column_received' => 'Received',
+    'ecommerce_ledger_column_provider' => 'Provider',
+
+    // A payment's outcome on the ledger: the status it was reported last
+    // (by PaymentStatus), else received or open.
+    'ecommerce_payment_outcome_pending' => 'Waiting',
+    'ecommerce_payment_outcome_paid' => 'Paid',
+    'ecommerce_payment_outcome_failed' => 'Failed',
+    'ecommerce_payment_outcome_canceled' => 'Canceled',
+    'ecommerce_payment_outcome_expired' => 'Expired',
+    'ecommerce_payment_outcome_refunded' => 'Refunded',
+    'ecommerce_payment_outcome_partially_refunded' => 'Partly refunded',
+    'ecommerce_payment_outcome_received' => 'Received',
+    'ecommerce_payment_outcome_open' => 'Open',
+
+    // A ledger entry as a step of a payment's timeline, by EntryKind; a
+    // reported status reads as the provider and the status.
+    'ecommerce_ledger_step_attempt_started' => 'started',
+    'ecommerce_ledger_step_captured' => 'received',
+    'ecommerce_ledger_step_refunded' => 'refunded',
+    'ecommerce_ledger_step_refund_reversed' => 'refund reversed',
+    'ecommerce_ledger_step_chargeback' => 'charged back',
+    'ecommerce_ledger_step_chargeback_reversed' => 'chargeback reversed',
+    'ecommerce_ledger_step_unknown_payment' => 'unknown payment id',
+    'ecommerce_ledger_step_credited' => 'credited',
+    'ecommerce_ledger_step_attempt_abandoned' => 'abandoned',
 ];

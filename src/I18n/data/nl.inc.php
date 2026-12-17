@@ -68,4 +68,42 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Betaalterminal',
     'ecommerce_payment_method_pointofsale_card' => 'Betaalterminal (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+
+    // The ledger screen: its title, intro and column headers.
+    'ecommerce_ledger_title' => 'Betalingsjournaal',
+    'ecommerce_ledger_singular' => 'betaling',
+    'ecommerce_ledger_plural' => 'betalingen',
+    'ecommerce_ledger_intro' =>
+        'Elke betaling, de nieuwste eerst, zoals de winkel ze vastlegde.',
+    'ecommerce_ledger_column_started' => 'Gestart',
+    'ecommerce_ledger_column_order' => 'Bestelling',
+    'ecommerce_ledger_column_payment' => 'Betaling',
+    'ecommerce_ledger_column_outcome' => 'Uitkomst',
+    'ecommerce_ledger_column_received' => 'Ontvangen',
+    'ecommerce_ledger_column_provider' => 'Provider',
+
+    // A payment's outcome on the ledger: the status it was reported last
+    // (by PaymentStatus), else received or open.
+    'ecommerce_payment_outcome_pending' => 'Wacht',
+    'ecommerce_payment_outcome_paid' => 'Betaald',
+    'ecommerce_payment_outcome_failed' => 'Mislukt',
+    'ecommerce_payment_outcome_canceled' => 'Geannuleerd',
+    'ecommerce_payment_outcome_expired' => 'Verlopen',
+    'ecommerce_payment_outcome_refunded' => 'Terugbetaald',
+    'ecommerce_payment_outcome_partially_refunded' => 'Deels terugbetaald',
+    'ecommerce_payment_outcome_received' => 'Ontvangen',
+    'ecommerce_payment_outcome_open' => 'Open',
+
+    // A ledger entry as a step of a payment's timeline, by EntryKind; a
+    // reported status reads as the provider and the status.
+    'ecommerce_ledger_step_attempt_started' => 'gestart',
+    'ecommerce_ledger_step_captured' => 'ontvangen',
+    'ecommerce_ledger_step_refunded' => 'terugbetaald',
+    'ecommerce_ledger_step_refund_reversed' => 'terugbetaling teruggedraaid',
+    'ecommerce_ledger_step_chargeback' => 'teruggevorderd',
+    'ecommerce_ledger_step_chargeback_reversed' =>
+        'terugvordering teruggedraaid',
+    'ecommerce_ledger_step_unknown_payment' => 'onbekende betalings-id',
+    'ecommerce_ledger_step_credited' => 'gecrediteerd',
+    'ecommerce_ledger_step_attempt_abandoned' => 'stopgezet',
 ];

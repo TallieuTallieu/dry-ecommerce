@@ -321,7 +321,8 @@ arrived. `moneyArrived()` is true for `paid`, `partially_refunded` and
 ## Translating the package's words
 
 Every payment word the package shows (a status, a position, a ledger entry's
-kind, a provider, a payment method) reads through one chain of dry
+kind, a provider, a payment method, and the
+[Ledger screen](admin.md#the-ledger)'s own) reads through one chain of dry
 translators, in the request's language (`Response::$language`):
 
 1. the project's `app/i18n/<language>.inc.php`,
@@ -338,14 +339,17 @@ The language is whatever the request set. dry defaults to `nl`; a project
 whose admin reads English sets `\dry\http\Response::$language = 'en';` in its
 `app/configuration/admin.inc.php`.
 
-| Key                                      | Words                                                  |
-| ---------------------------------------- | ------------------------------------------------------ |
-| `ecommerce_payment_status_<status>`      | a [payment status](#where-the-money-stands): `paid`    |
-| `ecommerce_payment_position_<position>`  | a payment position: `balance_due`                      |
-| `ecommerce_entry_kind_<kind>`            | a ledger entry's kind: `captured` reads "Received"     |
-| `ecommerce_provider_<provider>`          | a provider, as `PaymentInterface::provider()` names it |
-| `ecommerce_payment_method_<method>`      | a payment method, by the provider's code: `bancontact` |
-| `ecommerce_payment_method_<method>_card` | the method with a card's brand, `%s`: "Terminal (%s)"  |
+| Key                                      | Words                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| `ecommerce_payment_status_<status>`      | a [payment status](#where-the-money-stands): `paid`                                   |
+| `ecommerce_payment_position_<position>`  | a payment position: `balance_due`                                                     |
+| `ecommerce_entry_kind_<kind>`            | a ledger entry's kind: `captured` reads "Received"                                    |
+| `ecommerce_provider_<provider>`          | a provider, as `PaymentInterface::provider()` names it                                |
+| `ecommerce_payment_method_<method>`      | a payment method, by the provider's code: `bancontact`                                |
+| `ecommerce_payment_method_<method>_card` | the method with a card's brand, `%s`: "Terminal (%s)"                                 |
+| `ecommerce_payment_outcome_<outcome>`    | a payment's outcome on the Ledger: `pending` reads "Waiting"; also `received`, `open` |
+| `ecommerce_ledger_step_<kind>`           | an entry as a step of the Ledger's timeline: `captured` reads "received"              |
+| `ecommerce_ledger_<word>`                | the Ledger's `title`, `intro`, `singular`, `plural` and `column_<column>` headers     |
 
 `ecommerce_entry_kind_status_reported` takes the provider for its `%s`
 ("%s reported", then the status after a colon). A method without a `_card`
