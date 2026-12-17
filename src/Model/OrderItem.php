@@ -29,6 +29,8 @@ use Tnt\Ecommerce\Contracts\VariantInterface;
  * @property string|null $variant
  * @property string|null $variant_title
  * @property int|float|string|null $vat_percentage
+ * @property int|string|null $reduction
+ * @property string|null $title
  * @property OrderItem|null $parent
  */
 class OrderItem extends Model implements OrderItemInterface
@@ -94,6 +96,32 @@ class OrderItem extends Model implements OrderItemInterface
         return $this->vat_percentage === null
             ? null
             : (float) $this->vat_percentage;
+    }
+
+    /**
+     * This line's share of the order's reduction, in cents — frozen at
+     * placement; the shares of an order's lines add up to its reduction less
+     * what came off delivery. Null for a line placed before it was recorded,
+     * until `ecommerce:fill-order-line-figures` runs. See docs/orders.md.
+     *
+     * @return int|null
+     */
+    public function getReduction(): ?int
+    {
+        return $this->reduction === null ? null : (int) $this->reduction;
+    }
+
+    /**
+     * The buyable's title as it was sold — frozen at placement, so renaming
+     * the product later does not rename the line. Null for a line placed
+     * before it was recorded, until `ecommerce:fill-order-line-figures`
+     * runs; {@see getBuyable()} reads the live one.
+     *
+     * @return string|null
+     */
+    public function getTitle(): ?string
+    {
+        return $this->title;
     }
 
     /**

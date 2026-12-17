@@ -197,6 +197,12 @@ into it with a fresh order:
    `NULL` on an order placed before the column existed.
    `Order::getFulfillmentReduction()` reads it as cents, as
    `getFulfillmentCost()` reads `fulfillment_cost`.
+   Beside the money, the two rates an edit needs:
+   `delivery_vat_percentage`, the [delivery rate](tax.md#delivery) it was
+   taxed at, and `discount_percentage`, what the shipped percentage coupon
+   took off (`7.5`) — `NULL` for a fixed coupon, a shop's own coupon, or
+   none. `getDeliveryVatPercentage()` and `getDiscountPercentage()` read
+   them as numbers.
 4. `prices` — the [price convention](tax.md) the order was placed under.
 5. `fulfillment_method` — the id, as a string — and `fulfillment_attributes`,
    the order's **own copy** of the method's required attributes, as JSON, or
@@ -218,9 +224,9 @@ into it with a fresh order:
     [Writing an order](payment.md#writing-an-order); a new order is inserted
     whole. Then generate `order_id` and save it, **if there is none yet** —
     a re-placed order keeps the reference the customer was quoted.
-11. Every cart line, through `Order::add()` — the frozen line total **and the
-    line's options**, as the order's own copy. See
-    [Order lines](#order-lines).
+11. Every cart line, through `Order::add()` — the frozen line total, **the
+    line's options** and its title, as the order's own copy — then its share
+    of the reduction. See [Order lines](#order-lines).
 12. The cart→order link: the cart row's `order` column, through
     `CartStorageInterface::setOrderId()`. See
     [Cart](cart.md#the-cart-order-link).
@@ -244,6 +250,7 @@ order was placed — reading `$order->discount` then throws dry's
 | --------------------------- | ------------------------------------------------------------------- |
 | `getDiscountCode()`         | The code as stored (`SUMMER10`), or null: none, or its row is gone. |
 | `discountReachedDelivery()` | Whether the discount came off delivery too.                         |
+| `getDiscountPercentage()`   | The shipped percentage coupon's percentage (`7.5`), else null.      |
 
 `discountReachedDelivery()` asks the coupon's `Reach::reachesDelivery()` while
 the code and the coupon exist, else what the order froze:
@@ -602,7 +609,15 @@ $item->price = $cartItem->getPrice(); // the LINE total, in cents
 $item->item_id = (int) $buyable->getId();
 $item->item_class = get_class($buyable);
 $item->options = LineOptions::canonical($cartItem->getOptions()); // or NULL
+$item->title = $buyable->getTitle(); // cut to 255 characters
 ```
+
+and `place()` then writes the line's `reduction`: its share of the order's
+reduction, in cents, from the same split the cart taxed the line with
+([the coupon reduces what is taxed](tax.md#the-coupon-reduces-what-is-taxed)).
+A line that takes no discount has a share of `0`, and so does every line of
+an order without a coupon. The shares add up to `reduction` less
+`fulfillment_reduction`, to the cent.
 
 `price` is the line total — quantity times unit price — not the unit price.
 `options` is the order's **own copy** of the line's selection, in the same
@@ -617,6 +632,8 @@ foreach ($order->getItems() as $line) {
     $line->getQuantity(); // int
     $line->getPrice(); // the frozen line total, in cents
     $line->getOptions(); // the frozen selection, or [] — incl. pre-options lines
+    $line->getTitle(); // the frozen title, or null before it was frozen
+    $line->getReduction(); // the frozen share of the reduction, or null before
     $line->getParent(); // the line this one hangs off, or null
     $line->getBuyable(); // the LIVE model — see below
 }
@@ -634,10 +651,34 @@ comes first. `Order::add()` therefore answers with the line it wrote, and
 `place()` walks the list again to join them up. A link whose parent is not on
 this order is dropped rather than half-written.
 
+### Lines placed before the figures were frozen
+
+An order placed before its revisions has `NULL` for each line's share and
+title, and for its delivery rate and `discount_percentage`, until a console
+command fills them in:
+
+```sh
+php oak migration migrate
+php oak ecommerce:fill-order-line-figures
+# Froze the figures of 3120 lines on 1284 orders, and the delivery rate of 1284 orders.
+```
+
+It splits the order's reduction less `fulfillment_reduction` over its lines,
+in the order they were written, weighted by what each takes **today**
+(`Reach::takesDiscount()` for the order's coupon; a line whose product is
+gone takes a share), takes the titles from the products as they are now (a
+gone product leaves the title `NULL`), and gives every placed order the
+delivery rate configured now. It does not fill `discount_percentage`: an
+older order reads as placed with no percentage. An order whose reduction its
+lines cannot take today — every line opted out since, say — is skipped and
+named, its lines left `NULL`. It reaches only rows still `NULL`, so it is
+safe to run again.
+
 ### What a line does _not_ freeze
 
-The money and the options are frozen. The title, the description and
-everything else are read back **live**:
+The money, the options and the title are frozen. The description and
+everything else are read back **live**, and so is the title through the
+buyable:
 
 ```php
 public function getBuyable(): BuyableInterface
@@ -648,8 +689,8 @@ public function getBuyable(): BuyableInterface
 
 Two consequences that surprise people, and neither is guarded against:
 
-- **Renaming a product rewrites old invoices.** Every past order line shows the
-  new name against the old price.
+- **Renaming a product rewrites old invoices** that print the buyable's
+  title. Print `getTitle()` to show the name the line was sold under.
 - **Deleting a product breaks its orders.** `load()` on a missing row throws, so
   the line cannot be rendered at all — and neither can the order it is on.
 

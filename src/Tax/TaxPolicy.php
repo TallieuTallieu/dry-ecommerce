@@ -36,6 +36,17 @@ final class TaxPolicy
     }
 
     /**
+     * The rate on the fulfillment cost, as a percentage — what an order
+     * freezes as its delivery's rate.
+     *
+     * @return int|float
+     */
+    public function deliveryRate(): int|float
+    {
+        return $this->deliveryRate;
+    }
+
+    /**
      * Whether tax under this policy belongs in the total.
      *
      * @return bool

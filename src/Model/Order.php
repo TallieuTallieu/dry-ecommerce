@@ -49,6 +49,8 @@ use Tnt\Ecommerce\Tax\PriceConvention;
  * @property int|null $reduction
  * @property int|null $fulfillment_cost
  * @property int|null $fulfillment_reduction
+ * @property int|float|string|null $delivery_vat_percentage
+ * @property int|float|string|null $discount_percentage
  * @property int|null $tax
  * @property int|null $balance
  * @property string|null $prices
@@ -245,7 +247,9 @@ class Order extends Model implements OrderInterface, TotalingInterface
     /**
      * Write one cart line onto this order, as the order's own copy: the frozen
      * line total plus the canonical options ({@see LineOptions}; NULL when the
-     * line had none), and the variant it was sold as — its id and title.
+     * line had none), the variant it was sold as — its id and title — and the
+     * buyable's title. Its share of the reduction is the cart's to write:
+     * {@see \Tnt\Ecommerce\Cart\Cart::place()} knows the split.
      *
      * The parent/child link is NOT copied here: a child may be frozen
      * before its parent has a row, so {@see \Tnt\Ecommerce\Cart\Cart::place()}
@@ -272,8 +276,13 @@ class Order extends Model implements OrderInterface, TotalingInterface
         $item->variant = $cartItem->getVariantId();
         $item->variant_title = $cartItem->getVariant()?->getTitle();
 
-        // NULL for a buyable that carries no tax. See docs/tax.md.
         $buyable = $cartItem->getBuyable();
+
+        // The order's own copy: renaming the product later does not rename
+        // the line. Cut to the column, so a long title never fails placement.
+        $item->title = mb_substr($buyable->getTitle(), 0, 255);
+
+        // NULL for a buyable that carries no tax. See docs/tax.md.
         $item->vat_percentage =
             $buyable instanceof TaxableInterface
                 ? $buyable->getTaxRate()->getPercentage()
@@ -618,6 +627,37 @@ class Order extends Model implements OrderInterface, TotalingInterface
     public function getFulfillmentReduction(): int
     {
         return (int) $this->fulfillment_reduction;
+    }
+
+    /**
+     * The rate delivery was taxed at, as a percentage — frozen at placement,
+     * so a rate configured later does not restate it. Null on a draft, and
+     * on an order placed before it was recorded until
+     * `ecommerce:fill-order-line-figures` runs. See docs/orders.md.
+     *
+     * @return float|null
+     */
+    public function getDeliveryVatPercentage(): ?float
+    {
+        // The DECIMAL column reads back as a string: '21.0000'.
+        return $this->delivery_vat_percentage === null
+            ? null
+            : (float) $this->delivery_vat_percentage;
+    }
+
+    /**
+     * The percentage the shipped percentage coupon took off, frozen at
+     * placement: 7.5 for 7.5%. Null for a fixed coupon, a shop's own coupon,
+     * no coupon, and an order placed before it was recorded. See
+     * docs/orders.md.
+     *
+     * @return float|null
+     */
+    public function getDiscountPercentage(): ?float
+    {
+        return $this->discount_percentage === null
+            ? null
+            : (float) $this->discount_percentage;
     }
 
     /**
