@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.34.1 - 2026-12-17
+
+### Fixes
+
+- **ecommerce:** Keep a paid order paid when a later attempt or report comes in
+
 ## 3.34.0 - 2026-12-17
 
 ### Features
