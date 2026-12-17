@@ -16,6 +16,7 @@ use dry\admin\component\Group;
 use dry\admin\component\StringView;
 use dry\admin\component\Summary;
 use dry\admin\Portal;
+use dry\http\Response;
 use dry\orm\action\Delete;
 use dry\orm\action\DeleteAll;
 use dry\orm\action\Edit;
@@ -135,7 +136,7 @@ it(
                     'method' => 'bancontact',
                 ])
             )
-        )->toBe('Received € 211,99 · bancontact');
+        )->toBe('Received € 211,99 · Bancontact');
 
         expect(
             LedgerManager::entry(
@@ -145,7 +146,7 @@ it(
                     'card_label' => 'Mastercard',
                 ])
             )
-        )->toBe('Received € 12,50 · creditcard · Mastercard');
+        )->toBe('Received € 12,50 · Mastercard');
 
         expect(
             LedgerManager::entry(
@@ -209,13 +210,13 @@ it('reads the entries around the money', function (): void {
         LedgerManager::entry(
             ledgerEntry(EntryKind::StatusReported, ['status' => 'authorized'])
         )
-    )->toBe('Mollie reported: Authorized');
+    )->toBe('Mollie reported: authorized');
 
     expect(
         LedgerManager::entry(
             ledgerEntry(EntryKind::StatusReported, ['status' => null])
         )
-    )->toBe('Mollie reported a status');
+    )->toBe('Mollie reported');
 
     expect(LedgerManager::entry(ledgerEntry(EntryKind::UnknownPayment)))->toBe(
         'Unknown payment id'
@@ -408,6 +409,33 @@ it(
     }
 );
 
+it('words its rows in the request\'s language', function (): void {
+    Response::$language = 'nl';
+
+    expect(
+        LedgerManager::entry(
+            ledgerEntry(EntryKind::StatusReported, ['status' => 'canceled'])
+        )
+    )->toBe('Mollie meldde: Betaling geannuleerd');
+
+    expect(
+        LedgerManager::entry(
+            ledgerEntry(EntryKind::Captured, [
+                'amount' => 1250,
+                'method' => 'pointofsale',
+                'card_label' => 'Maestro',
+            ])
+        )
+    )->toBe('Ontvangen € 12,50 · Betaalterminal (Maestro)');
+
+    $manual = ledgerEntry(EntryKind::Captured, [
+        'provider' => 'manual',
+        'method' => 'cash',
+    ]);
+    expect(LedgerManager::payment($manual))->toBe('Handmatig · tr_1');
+    expect(LedgerManager::method($manual))->toBe('Contant');
+});
+
 it('shows no order for an entry filed under none', function (): void {
     $entry = ledgerEntry(EntryKind::UnknownPayment);
     $entry->order = null;
@@ -422,12 +450,29 @@ it(
 
         $entry->method = 'creditcard';
         $entry->card_label = 'Mastercard';
-        expect(LedgerManager::method($entry))->toBe('creditcard · Mastercard');
+        expect(LedgerManager::method($entry))->toBe('Mastercard');
 
         $entry->card_label = null;
-        expect(LedgerManager::method($entry))->toBe('creditcard');
+        expect(LedgerManager::method($entry))->toBe('Credit card');
+
+        $entry->method = 'pointofsale';
+        $entry->card_label = 'Maestro';
+        expect(LedgerManager::method($entry))->toBe('Terminal (Maestro)');
+
+        // A method with no _card word: its word, a middle dot, the brand.
+        $entry->method = 'bancontact';
+        expect(LedgerManager::method($entry))->toBe('Bancontact · Maestro');
+
+        // A code nobody words reads as itself.
+        $entry->method = 'twint';
+        $entry->card_label = null;
+        expect(LedgerManager::method($entry))->toBe('twint');
 
         $entry->method = null;
+        $entry->card_label = 'Maestro';
+        expect(LedgerManager::method($entry))->toBe('Maestro');
+
+        $entry->card_label = null;
         expect(LedgerManager::method($entry))->toBeNull();
     }
 );
