@@ -6,6 +6,7 @@ namespace Tnt\Ecommerce\Payment;
 
 use dry\admin\component\EnumView;
 use dry\i18n\Translator;
+use Tnt\Ecommerce\I18n\Translations;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Repository\PaymentPositionCriteria;
 
@@ -130,29 +131,21 @@ enum PaymentPosition: string
      * Not paid here.
      *
      * @param Translator|null $translator Answers {@see translationKey()}
-     *                                   when it has it; else English.
+     *                                   when it has it; else the package's
+     *                                   {@see Translations} chain.
      * @return string
      */
     public function label(?Translator $translator = null): string
     {
-        if ($translator !== null && $translator->has($this->translationKey())) {
-            return $translator->get($this->translationKey());
-        }
-
-        return match ($this) {
-            self::Open => 'Open',
-            self::Paid => 'Paid',
-            self::BalanceDue => 'Balance due',
-            self::ToGiveBack => 'To give back',
-            self::Refunded => 'Refunded',
-            self::PartiallyRefunded => 'Partially refunded',
-            self::NotPaid => 'Not paid',
-            self::Canceled => 'Canceled by shop',
-        };
+        return Translations::word(
+            $this->translationKey(),
+            $this->value,
+            $translator
+        );
     }
 
     /**
-     * The key a project's translations word it under: `ecommerce_`, the
+     * The key the translations word it under: `ecommerce_`, the
      * enum, and the value, as `ecommerce_payment_position_balance_due`.
      *
      * @return string

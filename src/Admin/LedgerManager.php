@@ -24,6 +24,7 @@ use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\I18n\Translations;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
 use Tnt\Ecommerce\Payment\PaymentStatus;
@@ -299,9 +300,10 @@ class LedgerManager extends Manager
     }
 
     /**
-     * What an entry records, as a sentence: "Received € 211,99 · bancontact",
-     * "Refunded −€ 20,00", "Mollie reported: Paid". A reported status reads
-     * as {@see PaymentStatus::label()}: "Mollie reported: Payment canceled".
+     * What an entry records, as a sentence: "Received € 211,99 · Bancontact",
+     * "Refunded −€ 20,00", "Mollie reported: Paid". Every word reads through
+     * {@see Translations}: the kind's, with the provider in a reported
+     * status's, the status's and the method's.
      *
      * @param PaymentEntry $entry
      * @return string
@@ -311,33 +313,29 @@ class LedgerManager extends Manager
         $kind = EntryKind::tryFrom($entry->kind);
 
         if ($kind === null) {
-            return self::words($entry->kind);
+            return self::kind($entry->kind);
         }
 
         if ($kind === EntryKind::StatusReported) {
             $status = (string) $entry->status;
+            $reported = self::kind($kind->value, self::provider($entry));
 
             return $status === ''
-                ? self::provider($entry) . ' reported a status'
-                : self::provider($entry) .
-                        ' reported: ' .
-                        (PaymentStatus::tryFrom($status)?->label() ??
-                            self::words($status));
+                ? $reported
+                : $reported .
+                        ': ' .
+                        Translations::word(
+                            'ecommerce_payment_status_' . $status,
+                            $status
+                        );
         }
 
         if (!$kind->movesMoney()) {
-            return match ($kind) {
-                EntryKind::UnknownPayment => 'Unknown payment id',
-                default => self::words($kind->value),
-            };
+            return self::kind($kind->value);
         }
 
         $sentence =
-            match ($kind) {
-                EntryKind::Captured => 'Received',
-                EntryKind::Chargeback => 'Charged back',
-                default => self::words($kind->value),
-            } .
+            self::kind($kind->value) .
             ' ' .
             Money::format(self::signed($entry));
 
@@ -459,18 +457,36 @@ class LedgerManager extends Manager
     }
 
     /**
-     * How a capture was paid — the provider's method code as stored, and the
-     * card's brand after a middle dot when there is one — or null on an entry
-     * that carries neither.
+     * How a capture was paid — the method's word, with the card's brand when
+     * there is one — or null on an entry that carries neither. The brand
+     * fills the method's `_card` word ("Terminal (Mastercard)"), or follows
+     * the method's word after a middle dot when it has none.
      *
      * @param PaymentEntry $entry
      * @return string|null
      */
     public static function method(PaymentEntry $entry): ?string
     {
-        $parts = array_filter([$entry->getMethod(), $entry->getCardLabel()]);
+        $method = $entry->getMethod();
+        $card = $entry->getCardLabel();
 
-        return $parts === [] ? null : implode(' · ', $parts);
+        if ($method === null) {
+            return $card;
+        }
+
+        $key = 'ecommerce_payment_method_' . $method;
+        $word = Translations::word($key, $method);
+
+        if ($card === null) {
+            return $word;
+        }
+
+        return Translations::word(
+            $key . '_card',
+            $word . ' · ' . $card,
+            null,
+            $card
+        );
     }
 
     /**
@@ -479,18 +495,26 @@ class LedgerManager extends Manager
      */
     private static function provider(PaymentEntry $entry): string
     {
-        return self::words($entry->provider);
+        return Translations::word(
+            'ecommerce_provider_' . $entry->provider,
+            $entry->provider
+        );
     }
 
     /**
-     * A stored word for a person: `partially_refunded` -> "Partially
-     * refunded". The ledger stores the providers' and the enums' own words.
+     * An entry kind's word; a reported status's takes the provider.
      *
-     * @param string $value
+     * @param string $kind
+     * @param string ...$values
      * @return string
      */
-    private static function words(string $value): string
+    private static function kind(string $kind, string ...$values): string
     {
-        return ucfirst(str_replace('_', ' ', $value));
+        return Translations::word(
+            'ecommerce_entry_kind_' . $kind,
+            $kind,
+            null,
+            ...$values
+        );
     }
 }
