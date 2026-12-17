@@ -302,7 +302,7 @@ Placing an order that is already placed (not canceled) but **not paid** — noth
 on any attempt, or every captured cent returned — is legal and re-freezes the
 same order: its old lines
 are deleted, the cart's current lines copied fresh, the money re-frozen, the
-reference kept, and `Created` re-fired, its `isReplacement()` answering
+reference kept, and `Created` re-fired, its `isRePlaced()` answering
 true. This is the asynchronous-gateway
 shape: place → payment fails → the basket is still there → the customer edits
 it and accepts again, and no sibling order is ever born.
@@ -819,7 +819,7 @@ The order events, when each goes out and what a listener's throw does:
 `Created` fires before payment, so a listener on it must not assume the order
 was paid for — send the confirmation mail from `Paid`. And because a
 re-placed order announces itself again, a `Created` listener must be
-idempotent per order id; `isReplacement()` tells the two apart. Placing
+idempotent per order id; `isRePlaced()` tells the two apart. Placing
 dispatches no `BalanceChanged`: `Created` stands for the balance placing
 wrote.
 

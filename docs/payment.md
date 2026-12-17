@@ -623,7 +623,10 @@ the call wrote, `Credited` for a credit, and `BalanceChanged` when the
 balance moved. The events, their parent
 `PaymentCameToNothing`, and when they go out — at once, or after an
 [`OrderLock`](orders.md#locking-an-order)'s commit — are in
-[Events](events.md#the-order-events).
+[Events](events.md#the-order-events). `BalanceChanged`'s `before` is the
+balance on the order the caller holds, so it is exact only inside the lock;
+a stale copy outside it can report a wrong `before`, or a move another
+request already reported.
 
 Several things follow from the rule, and none of them needs a transition
 guard:

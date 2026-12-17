@@ -8,7 +8,7 @@ declare(strict_types=1);
  * BalanceChanged when the balance moved, then the status event — in that
  * order within one call, sent once the call's last write is done, so a
  * listener that throws stops none of them. A replay writes nothing and sends nothing. Placing
- * sends Created, isReplacement() on re-placing, and no BalanceChanged. A
+ * sends Created, isRePlaced() on re-placing, and no BalanceChanged. A
  * cancel returns whether this call canceled, writes canceled_at, and its
  * Canceled carries the reason, who and when.
  *
@@ -313,7 +313,7 @@ it(
 );
 
 it(
-    'sends Created on placing, isReplacement() on re-placing, never BalanceChanged',
+    'sends Created on placing, isRePlaced() on re-placing, never BalanceChanged',
     function (): void {
         // Booted: the cart sends through the app's sender.
         $dispatcher = bootEcommerce();
@@ -336,10 +336,8 @@ it(
         $cart->place($order);
 
         expect(heardNames($heard))->toBe(['Created', 'Created']);
-        expect(
-            heardAt($heard, 0, Created::class)->isReplacement()
-        )->toBeFalse();
-        expect(heardAt($heard, 1, Created::class)->isReplacement())->toBeTrue();
+        expect(heardAt($heard, 0, Created::class)->isRePlaced())->toBeFalse();
+        expect(heardAt($heard, 1, Created::class)->isRePlaced())->toBeTrue();
         expect($order->getBalance())->toBe(5000);
     }
 );

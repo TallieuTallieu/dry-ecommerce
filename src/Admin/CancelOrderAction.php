@@ -7,18 +7,24 @@ namespace Tnt\Ecommerce\Admin;
 use dry\admin\component\Conditional;
 use dry\expr\Expr;
 use dry\orm\action\Execute;
+use Exception;
+use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\NotPlaced;
+use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentLedger;
 
 /**
  * "Cancel order", after a red confirm: {@see PaymentLedger::cancel()}. Refunds
  * nothing; the answer says what was paid. A refusal is a message too, never
- * an API error: the record's header offers the action on every order. The
- * package has no Orders screen, so a shop adds it to its own. See
- * docs/admin.md#cancel-order.
+ * an API error: the record's header offers the action on every order. It
+ * cancels under {@see OrderLock}, on the order read under the lock, so a
+ * payment webhook settling the same order waits or goes first; built with
+ * `new`, it takes the booted app's lock, and runs unlocked where no app
+ * booted the package. The package has no Orders screen, so a shop adds it
+ * to its own. See docs/admin.md#cancel-order.
  *
  * ```php
  * $this->actions[] = $cancel = new CancelOrderAction($ledger);
@@ -33,16 +39,24 @@ class CancelOrderAction extends Execute
     /** @var (callable(Order): ?string)|null */
     private $refuse;
 
+    private ?OrderLock $lock;
+
     /**
      * @param PaymentLedger $ledger
      * @param (callable(Order): ?string)|null $refuse The shop's own rules:
      *        why an order may not be canceled, as the end of "Order X was
      *        not canceled: …", or null to let it go ahead.
+     * @param OrderLock|null $lock The lock the cancel runs under; the booted
+     *        app's when none is given, else none: unlocked.
      */
-    public function __construct(PaymentLedger $ledger, ?callable $refuse = null)
-    {
+    public function __construct(
+        PaymentLedger $ledger,
+        ?callable $refuse = null,
+        ?OrderLock $lock = null
+    ) {
         $this->ledger = $ledger;
         $this->refuse = $refuse;
+        $this->lock = $lock ?? self::appLock();
 
         parent::__construct($this->cancel(...), [
             'id' => 'cancel',
@@ -65,12 +79,24 @@ class CancelOrderAction extends Execute
 
     /**
      * Cancel the order and say so, with the money it kept; or say why not:
-     * already canceled, the shop's own rule, or a draft.
+     * already canceled, the shop's own rule, or a draft. Under the lock all
+     * of it reads the order as read under the lock, not $order.
      *
      * @param Order $order
      * @return array{message: string}
      */
     public function cancel(Order $order): array
+    {
+        return $this->lock === null
+            ? $this->answer($order)
+            : $this->lock->run($order, $this->answer(...));
+    }
+
+    /**
+     * @param Order $order
+     * @return array{message: string}
+     */
+    private function answer(Order $order): array
     {
         $refusal =
             $order->getState() === OrderState::Canceled
@@ -129,6 +155,28 @@ class CancelOrderAction extends Execute
             ),
             [$action->create_link()]
         );
+    }
+
+    /**
+     * The booted app's lock, or null where no app booted the package.
+     *
+     * @return OrderLock|null
+     */
+    private static function appLock(): ?OrderLock
+    {
+        try {
+            $app = Container::instance();
+        } catch (Exception) {
+            return null;
+        }
+
+        if (!$app->has(OrderLock::class)) {
+            return null;
+        }
+
+        $lock = $app->get(OrderLock::class);
+
+        return $lock instanceof OrderLock ? $lock : null;
     }
 
     /**

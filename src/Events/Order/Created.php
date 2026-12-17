@@ -6,22 +6,20 @@ use Tnt\Ecommerce\Contracts\OrderInterface;
 
 /**
  * The order was placed; again when it is re-placed, which
- * {@see isReplacement()} tells. See docs/orders.md#re-placement.
+ * {@see isRePlaced()} tells. See docs/orders.md#re-placement.
  */
 class Created extends OrderEvent
 {
-    private bool $replacement;
+    private bool $rePlaced;
 
     /**
      * @param OrderInterface $order
-     * @param bool $replacement Whether the order was placed already.
+     * @param bool $rePlaced Whether the order was placed already.
      */
-    public function __construct(
-        OrderInterface $order,
-        bool $replacement = false
-    ) {
+    public function __construct(OrderInterface $order, bool $rePlaced = false)
+    {
         parent::__construct($order);
-        $this->replacement = $replacement;
+        $this->rePlaced = $rePlaced;
     }
 
     /**
@@ -29,8 +27,8 @@ class Created extends OrderEvent
      *
      * @return bool
      */
-    public function isReplacement(): bool
+    public function isRePlaced(): bool
     {
-        return $this->replacement;
+        return $this->rePlaced;
     }
 }
