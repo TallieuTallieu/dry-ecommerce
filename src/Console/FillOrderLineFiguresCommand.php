@@ -16,6 +16,7 @@ use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Discount\Reach;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\OrderItem;
+use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Tax\TaxPolicy;
 
 /**
@@ -178,12 +179,7 @@ class FillOrderLineFiguresCommand extends Command
      */
     protected function couponOf(Order $order): ?CouponInterface
     {
-        try {
-            return $order->discount?->coupon;
-            // @phpstan-ignore catch.neverThrown (the relation loads its row in __get)
-        } catch (FetchException) {
-            return null;
-        }
+        return $order->getCoupon();
     }
 
     /**
@@ -211,10 +207,14 @@ class FillOrderLineFiguresCommand extends Command
      */
     protected function fillDeliveryRates(int|float $rate): int
     {
+        $placed = OrderState::placedSqlTest();
+
         return Connection::get()->update_query(
             'UPDATE `ecommerce_order` SET `delivery_vat_percentage` = ?' .
-                " WHERE `delivery_vat_percentage` IS NULL AND `state` NOT IN ('', 'draft')",
-            $rate
+                ' WHERE `delivery_vat_percentage` IS NULL AND ' .
+                array_shift($placed),
+            $rate,
+            ...$placed
         );
     }
 
@@ -230,23 +230,48 @@ class FillOrderLineFiguresCommand extends Command
     {
         $ids = [];
 
+        // A draft's lines are written afresh when it is placed: leave them.
+        $states = OrderState::placedSqlTest('o');
+        $placed = (string) array_shift($states);
+
         foreach (
-            Connection::get()->select_query(
-                'SELECT DISTINCT `order` FROM `ecommerce_order_item`' .
-                    ' WHERE `reduction` IS NULL AND `order` > ?' .
-                    ' ORDER BY `order` LIMIT ' .
+            $this->select(
+                'SELECT DISTINCT `i`.`order` FROM `ecommerce_order_item` `i`' .
+                    ' JOIN `ecommerce_order` `o` ON `o`.`id` = `i`.`order`' .
+                    ' WHERE `i`.`reduction` IS NULL AND `i`.`order` > ? AND ' .
+                    $placed .
+                    ' ORDER BY `i`.`order` LIMIT ' .
                     $limit,
-                $after
+                $after,
+                ...$states
             )
             as $row
         ) {
-            /** @var array<string, mixed> $row */
-            if (is_numeric($row['order'] ?? null)) {
-                $ids[] = (int) $row['order'];
+            // By position: a result set keys its columns `table.column`.
+            $id = array_values($row)[0] ?? null;
+
+            if (is_numeric($id)) {
+                $ids[] = (int) $id;
             }
         }
 
         return $ids;
+    }
+
+    /**
+     * Run a select. A test seam like
+     * {@see \Tnt\Ecommerce\Admin\PaymentPositionFilter::select()}.
+     *
+     * @param string $sql
+     * @param int|string ...$parameters
+     * @return iterable<array<array-key, mixed>>
+     */
+    protected function select(string $sql, int|string ...$parameters): iterable
+    {
+        /** @var iterable<array<array-key, mixed>> $rows dry types its rows as models */
+        $rows = Connection::get()->select_query($sql, ...$parameters);
+
+        return $rows;
     }
 
     /**

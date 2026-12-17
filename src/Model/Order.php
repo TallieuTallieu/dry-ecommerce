@@ -12,6 +12,7 @@ use Tnt\Ecommerce\Cart\LineOptions;
 use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Contracts\AddressInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
+use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Contracts\CustomerInterface;
 use Tnt\Ecommerce\Contracts\FulfillmentInterface;
 use Tnt\Ecommerce\Contracts\HasAddressesInterface;
@@ -684,6 +685,17 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
+     * The coupon behind the code the order was placed with, as it is today,
+     * or null: none, or its code row or coupon deleted since.
+     *
+     * @return CouponInterface|null
+     */
+    public function getCoupon(): ?CouponInterface
+    {
+        return $this->discountRow()?->coupon;
+    }
+
+    /**
      * Whether the order's discount came off delivery too: what the coupon
      * says ({@see Reach::reachesDelivery()}) while its code and the coupon
      * still exist, else whether the order froze anything off delivery.
@@ -692,7 +704,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     public function discountReachedDelivery(): bool
     {
-        $coupon = $this->discountRow()?->coupon;
+        $coupon = $this->getCoupon();
 
         return $coupon !== null
             ? Reach::reachesDelivery($coupon)

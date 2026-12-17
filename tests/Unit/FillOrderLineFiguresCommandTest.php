@@ -193,6 +193,49 @@ it(
     }
 );
 
+it('reads the order ids off rows keyed as dry keys them', function (): void {
+    $app = new WebContainer();
+    $app->instance(Oak\Contracts\Container\ContainerInterface::class, $app);
+
+    $command = new class (new TaxPolicy(PriceConvention::Inclusive, 21), $app)
+        extends Tnt\Ecommerce\Console\FillOrderLineFiguresCommand
+    {
+        public string $sql = '';
+
+        /** @var array<int|string, int|string> */
+        public array $parameters = [];
+
+        /**
+         * @return list<int>
+         */
+        public function ids(int $after, int $limit): array
+        {
+            return $this->orderIdsWithUnfrozenLines($after, $limit);
+        }
+
+        protected function select(
+            string $sql,
+            int|string ...$parameters
+        ): iterable {
+            $this->sql = $sql;
+            $this->parameters = $parameters;
+
+            // A result set keys its columns `table.column`.
+            return [
+                ['ecommerce_order_item.order' => 5],
+                ['ecommerce_order_item.order' => 9],
+            ];
+        }
+    };
+
+    expect($command->ids(4, 200))->toBe([5, 9]);
+    expect($command->sql)->toContain(
+        '`i`.`reduction` IS NULL AND `i`.`order` > ? AND `o`.`state` NOT IN (?, ?)'
+    );
+    expect($command->sql)->toEndWith('LIMIT 200');
+    expect($command->parameters)->toBe([4, '', 'draft']);
+});
+
 it('reports nothing to do on a second run', function (): void {
     $command = lineFiguresCommand();
     $command->orders[3] = orderBeforeFigures(3, 100);
