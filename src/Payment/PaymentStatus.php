@@ -6,6 +6,7 @@ namespace Tnt\Ecommerce\Payment;
 
 use dry\admin\component\EnumView;
 use dry\i18n\Translator;
+use Tnt\Ecommerce\I18n\Translations;
 
 /**
  * Where the money for an order stands — the payment's state, not a
@@ -58,28 +59,21 @@ enum PaymentStatus: string
      * ({@see PaymentPosition::Canceled}).
      *
      * @param Translator|null $translator Answers {@see translationKey()}
-     *                                   when it has it; else English.
+     *                                   when it has it; else the package's
+     *                                   {@see Translations} chain.
      * @return string
      */
     public function label(?Translator $translator = null): string
     {
-        if ($translator !== null && $translator->has($this->translationKey())) {
-            return $translator->get($this->translationKey());
-        }
-
-        return match ($this) {
-            self::Pending => 'Pending',
-            self::Paid => 'Paid',
-            self::Failed => 'Failed',
-            self::Canceled => 'Payment canceled',
-            self::Expired => 'Expired',
-            self::Refunded => 'Refunded',
-            self::PartiallyRefunded => 'Partially refunded',
-        };
+        return Translations::word(
+            $this->translationKey(),
+            $this->value,
+            $translator
+        );
     }
 
     /**
-     * The key a project's translations word it under: `ecommerce_`, the
+     * The key the translations word it under: `ecommerce_`, the
      * enum, and the value, as `ecommerce_payment_status_paid`.
      *
      * @return string

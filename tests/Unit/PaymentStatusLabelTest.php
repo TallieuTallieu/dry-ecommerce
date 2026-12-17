@@ -9,7 +9,7 @@ declare(strict_types=1);
  * shop's ("Canceled by shop", a payment position).
  *
  * sc-12742: both enums word themselves through a project's translator when
- * it has their key, and fall back to English when it has not.
+ * it has their key. sc-12779: else through the package's own words.
  */
 
 use dry\admin\component\EnumView;
@@ -133,19 +133,22 @@ it('words a label through a translator that has its key', function (): void {
     );
 });
 
-it('falls back to English for a key the translator lacks', function (): void {
-    $translator = new FakeTranslator([
-        'ecommerce_payment_status_paid' => 'Betaald',
-    ]);
+it(
+    'falls back to the package\'s words for a key the translator lacks',
+    function (): void {
+        $translator = new FakeTranslator([
+            'ecommerce_payment_status_paid' => 'Betaald',
+        ]);
 
-    expect(PaymentStatus::Canceled->label($translator))->toBe(
-        'Payment canceled'
-    );
-    expect(PaymentPosition::Canceled->label($translator))->toBe(
-        'Canceled by shop'
-    );
-    expect(PaymentStatus::Paid->label())->toBe('Paid');
-});
+        expect(PaymentStatus::Canceled->label($translator))->toBe(
+            'Payment canceled'
+        );
+        expect(PaymentPosition::Canceled->label($translator))->toBe(
+            'Canceled by shop'
+        );
+        expect(PaymentStatus::Paid->label())->toBe('Paid');
+    }
+);
 
 it('translates the options it offers', function (): void {
     $translator = new FakeTranslator([

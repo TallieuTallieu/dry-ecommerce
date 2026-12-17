@@ -296,7 +296,7 @@ itself.
 The position reads the stored balance, as
 [`withPaymentPosition()`](orders.md#filtering-by-payment-position) does, so a
 label and a list filter never disagree. `label()` gives the backend's
-English word and `style()` an `EnumView` label colour (Canceled is
+word ([translated](#translating-the-packages-words); English below) and `style()` an `EnumView` label colour (Canceled is
 `STYLE_LABEL_ERROR`, red); `options()` gives both as `[value, label, style]`
 per position, for a list column or filter
 ([`PaymentPositionFilter`](admin.md#the-payment-position-filter) is that
@@ -319,19 +319,69 @@ The payment status has the same three for the status alone:
 arrived. `moneyArrived()` is true for `paid`, `partially_refunded` and
 `refunded`, part or all of it gone back since. `pending` is neither.
 
-### Translated labels
+## Translating the package's words
 
-Both enums take a translator. `label()` and `options()` accept a
-`dry\i18n\Translator`; one that `has()` the case's key answers with its
-`get()`, and without one, or for a key it lacks, the English above stays.
-The key is `translationKey()`: `ecommerce_`, the enum and the value.
+Every payment word the package shows (a status, a position, a ledger entry's
+kind, a provider, a payment method, and the
+[Ledger screen](admin.md#the-ledger)'s own) reads through one chain of dry
+translators, in the request's language (`Response::$language`):
+
+1. the project's `app/i18n/<language>.inc.php`,
+2. the package's own file, in `src/I18n/data/`: English, Dutch and French
+   (the French is not yet checked by a French speaker); a language the
+   package has no file for reads its English,
+3. dry's own file for the language.
+
+A key nobody has reads as its plain code (`stripe`, `twint`), never dry's
+`[missing]`. `Tnt\Ecommerce\I18n\Translations::forCurrentLanguage()` builds the
+chain, once per language; `Translations::word($key, $code)` asks it.
+
+The language is whatever the request set. dry defaults to `nl`; a project
+whose admin reads English sets `\dry\http\Response::$language = 'en';` in its
+`app/configuration/admin.inc.php`.
+
+| Key                                      | Words                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| `ecommerce_payment_status_<status>`      | a [payment status](#where-the-money-stands): `paid`                                   |
+| `ecommerce_payment_position_<position>`  | a payment position: `balance_due`                                                     |
+| `ecommerce_entry_kind_<kind>`            | a ledger entry's kind: `captured` reads "Received"                                    |
+| `ecommerce_provider_<provider>`          | a provider, as `PaymentInterface::provider()` names it                                |
+| `ecommerce_payment_method_<method>`      | a payment method, by the provider's code: `bancontact`                                |
+| `ecommerce_payment_method_<method>_card` | the method with a card's brand, `%s`: "Terminal (%s)"                                 |
+| `ecommerce_payment_outcome_<outcome>`    | a payment's outcome on the Ledger: `pending` reads "Waiting"; also `received`, `open` |
+| `ecommerce_ledger_step_<kind>`           | an entry as a step of the Ledger's timeline: `captured` reads "received"              |
+| `ecommerce_ledger_<word>`                | the Ledger's `title`, `intro`, `singular`, `plural` and `column_<column>` headers     |
+
+`ecommerce_entry_kind_status_reported` takes the provider for its `%s`
+("%s reported", then the status after a colon). A method without a `_card`
+word reads its word, a middle dot and the brand: "Bancontact · Maestro". The
+package words the providers `manual`, `mollie`, `coupon` and `null`, the
+methods `free` and `cash`, and Mollie's common methods (`applepay`,
+`bancontact`, `banktransfer`, `belfius`, `creditcard`, `directdebit`,
+`giftcard`, `googlepay`, `ideal`, `kbc`, `klarna`, `payconiq`, `paypal`,
+`pointofsale`, `voucher`).
+
+**Overriding a word** is adding its key to the project's own lang file:
+
+```php
+// app/i18n/nl.inc.php
+return [
+    'ecommerce_payment_status_canceled' => 'Geannuleerd',
+    'ecommerce_payment_method_pointofsale_card' => 'Onthaal (%s)',
+    'ecommerce_payment_method_twint' => 'TWINT',
+];
+```
+
+The enums' `label()` and `options()` still take a `dry\i18n\Translator`
+of the shop's own; one that `has()` the case's key wins over the chain. The
+key is `translationKey()`.
 
 ```php
 PaymentStatus::Paid->translationKey(); // 'ecommerce_payment_status_paid'
 PaymentPosition::BalanceDue->translationKey(); // 'ecommerce_payment_position_balance_due'
 
-$order->getPaymentPosition()->label($translator); // 'Saldo te ontvangen', say
-PaymentStatus::options($translator); // translated labels, same values and styles
+$order->getPaymentPosition()->label(); // 'Saldo te ontvangen' in nl
+PaymentStatus::options($translator); // the shop's words first, same values and styles
 ```
 
 ## A canceled order
@@ -526,9 +576,9 @@ $entry->getCardLabel();
   order captured before the columns existed. There is no backfill.
 
 The method is the provider's own vocabulary, unchecked. The admin's
-[Ledger](admin.md#the-ledger) shows it as stored: the provider's code, not
-capitalised, and the card's brand after a middle dot (`·`) when there is one
-(`pointofsale · Mastercard`).
+[Ledger](admin.md#the-ledger) shows its
+[word](#translating-the-packages-words), with the card's brand
+(`Terminal (Mastercard)`).
 
 ## Deriving the status
 

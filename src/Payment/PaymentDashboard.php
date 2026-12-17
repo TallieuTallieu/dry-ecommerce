@@ -9,7 +9,7 @@ use Closure;
 /**
  * Where a provider's own dashboard shows a payment. Empty until a project or a
  * gateway package registers its provider: the package knows no provider by
- * name. The admin's ledger links a payment's first entry here. See
+ * name. The admin's ledger links a payment's row here. See
  * docs/admin.md#a-link-to-the-providers-dashboard.
  */
 final class PaymentDashboard

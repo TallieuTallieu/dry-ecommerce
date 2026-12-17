@@ -4,39 +4,42 @@ declare(strict_types=1);
 
 namespace Tnt\Ecommerce\Admin;
 
-use dry\admin\component\DateEdit;
 use dry\admin\component\DateView;
 use dry\admin\component\Group;
-use dry\admin\component\StringEdit;
 use dry\admin\component\StringView;
 use dry\admin\component\Summary;
 use dry\admin\Module;
-use dry\orm\action\Edit;
 use dry\orm\component\InlineManager;
 use dry\orm\component\Pagination;
 use dry\orm\component\Search;
-use dry\orm\IndexRow;
+use dry\orm\Index;
 use dry\orm\Manager;
 use dry\orm\paginate\Paginator;
-use dry\orm\search\LikeSearcher;
 use dry\orm\sort\StaticSorter;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\I18n\Translations;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentDashboard;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
- * The payment ledger, a payment at a time. Read-only: the ledger is
- * append-only and {@see \Tnt\Ecommerce\Payment\PaymentLedger} is its one
- * writer, so there is no create, edit or delete here. On an order's page,
- * {@see onOrder()} drops what one order makes redundant. See
+ * The payment ledger, a row per payment, newest first: how it was paid and
+ * what happened to it, its outcome and the money it brought in. Read-only:
+ * the ledger is append-only and {@see \Tnt\Ecommerce\Payment\PaymentLedger}
+ * is its one writer, so there is no create, edit or delete here. On an
+ * order's page, {@see onOrder()} drops what one order makes redundant. See
  * docs/admin.md#the-ledger.
  */
 class LedgerManager extends Manager
 {
+    /**
+     * What an empty cell reads: no method, no money.
+     */
+    private const NONE = '—';
+
     /**
      * Shown only in the stand-alone module: inlined on an order, every row
      * would name the same one.
@@ -45,88 +48,81 @@ class LedgerManager extends Manager
 
     public function __construct()
     {
-        parent::__construct(PaymentEntry::class, [
+        parent::__construct(LedgerPayment::class, [
             'id' => 'ledger',
-            'title' => 'Ledger',
-            'singular' => 'ledger entry',
-            'plural' => 'ledger entries',
+            'title' => self::word('title'),
+            'singular' => self::word('singular'),
+            'plural' => self::word('plural'),
             'icon' => Module::ICON_RECEIPT,
-            'intro' =>
-                'Every payment ledger entry, a payment at a time, newest payment first. Read-only: the ledger is written by the shop, never by hand.',
+            'intro' => self::word('intro'),
+            'where' => [LedgerPayment::FIRST_ENTRY],
         ]);
-
-        // Readonly: view-only popup, and dry's save API refuses a write.
-        $this->actions[] = $view = new Edit(
-            [
-                DateEdit::create('created')
-                    ->set_label('Created')
-                    ->set_unix_timestamp(true),
-                StringEdit::create('order')->set_label('Order id'),
-                StringEdit::create('provider')->set_label('Provider'),
-                StringEdit::create('payment_id')->set_label('Payment id'),
-                StringEdit::create('kind')->set_label('Kind'),
-                StringEdit::create('status')->set_label('Status'),
-                StringEdit::create('amount')->set_label('Amount (cents)'),
-                StringEdit::create('reference')->set_label('Reference'),
-                StringEdit::create('method')->set_label('Method'),
-                StringEdit::create('card_label')->set_label('Card'),
-            ],
-            [
-                'popup' => true,
-                'readonly' => true,
-            ]
-        );
 
         $this->header[] = new Search();
         $this->footer[] = new Pagination();
 
         $this->orderColumn = StringView::create('order', [
-            'header' => 'Order',
-            'value' => self::order(...),
-        ]);
+            'header' => self::word('column_order'),
+            'value' => self::ofPayment(self::orderCell(...)),
+        ])->set_html();
 
-        $this->index = new LedgerIndex([]);
-        $this->index
-            ->add_component(
-                DateView::create('created', [
-                    'header' => 'Created',
-                    'format' => 'd/m/Y H:i:s',
-                ])
-            )
-            ->add_component($this->orderColumn)
-            ->add_component(
-                StringView::create('kind', [
-                    'header' => 'Entry',
-                    'value' => self::entry(...),
-                ])
-                    ->set_note(
-                        static fn(mixed $entry): ?string => $entry instanceof
-                        PaymentEntry
-                            ? self::reference($entry)
-                            : null
+        $this->index = new Index([
+            DateView::create('created', [
+                'header' => self::word('column_started'),
+                'format' => 'd/m/Y H:i',
+            ]),
+            $this->orderColumn,
+            StringView::create('method', [
+                'header' => self::word('column_payment'),
+                'value' => self::ofPayment(self::paidWith(...)),
+            ])
+                ->set_note(self::ofPayment(self::timeline(...)))
+                ->set_external_link(
+                    self::ofPayment(
+                        static fn(
+                            LedgerPayment $payment
+                        ): ?string => PaymentDashboard::url(
+                            $payment->provider,
+                            $payment->payment_id
+                        )
                     )
-                    ->set_external_link(self::dashboard(...))
-            )
-            ->add_component($view->create_link())
-            ->set_row_action($view->create_link(''))
-            ->set_field_to_row_class([
-                LedgerIndex::QUIET,
-                IndexRow::STYLE_DISABLED,
-                null,
-            ]);
-        $this->index->group_by = new PaymentGrouping();
+                ),
+            StringView::create('status', [
+                'header' => self::word('column_outcome'),
+                'value' => self::ofPayment(
+                    static fn(
+                        LedgerPayment $payment
+                    ): string => self::outcomeWord(self::outcome($payment))
+                ),
+            ])->set_style(
+                static fn(mixed $row): string => $row instanceof LedgerPayment
+                    ? self::outcomeStyle(self::outcome($row))
+                    : StringView::STYLE_LABEL_DEFAULT
+            ),
+            StringView::create('amount', [
+                'header' => self::word('column_received'),
+                'value' => self::ofPayment(
+                    static fn(
+                        LedgerPayment $payment
+                    ): string => $payment->received() === 0
+                        ? self::NONE
+                        : Money::format($payment->received())
+                ),
+            ]),
+            StringView::create('provider', [
+                'header' => self::word('column_provider'),
+                'value' => self::ofPayment(self::provider(...)),
+            ])->set_note(
+                self::ofPayment(
+                    static fn(
+                        LedgerPayment $payment
+                    ): string => $payment->payment_id
+                )
+            ),
+        ]);
         $this->index
-            ->set_searcher(
-                new LikeSearcher([
-                    'payment_id',
-                    'reference',
-                    'order',
-                    ['order', 'order_id'],
-                ])
-            )
-            // Within a payment, oldest first: its entries read as what
-            // happened to it, the attempt on top.
-            ->set_sorter(new StaticSorter('id', StaticSorter::ASC))
+            ->set_searcher(new PaymentSearcher())
+            ->set_sorter(new StaticSorter('id', StaticSorter::DESC))
             ->set_paginator(new Paginator(25));
     }
 
@@ -258,7 +254,7 @@ class LedgerManager extends Manager
     }
 
     /**
-     * The Ledger for one order's own page: its entries only, without the
+     * The Ledger for one order's own page: its payments only, without the
      * Order column, search box and pages a whole ledger needs. Inlining
      * `new LedgerManager()` by hand keeps the stand-alone module's look.
      * See docs/admin.md#the-ledger.
@@ -278,8 +274,8 @@ class LedgerManager extends Manager
     }
 
     /**
-     * One order's entries: no Order column, and none of the search box and
-     * pages a whole ledger needs — an order's entries fit on one screen.
+     * One order's payments: no Order column, and none of the search box and
+     * pages a whole ledger needs — an order's payments fit on one screen.
      *
      * @return void
      */
@@ -299,9 +295,12 @@ class LedgerManager extends Manager
     }
 
     /**
-     * What an entry records, as a sentence: "Received € 211,99 · bancontact",
-     * "Refunded −€ 20,00", "Mollie reported: Paid". A reported status reads
-     * as {@see PaymentStatus::label()}: "Mollie reported: Payment canceled".
+     * What an entry records, as a sentence: "Received € 211,99 · Bancontact",
+     * "Refunded −€ 20,00", "Mollie reported: Paid". Every word reads through
+     * {@see Translations}: the kind's, with the provider in a reported
+     * status's, the status's and the method's.
+     *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
      *
      * @param PaymentEntry $entry
      * @return string
@@ -311,33 +310,29 @@ class LedgerManager extends Manager
         $kind = EntryKind::tryFrom($entry->kind);
 
         if ($kind === null) {
-            return self::words($entry->kind);
+            return self::kind($entry->kind);
         }
 
         if ($kind === EntryKind::StatusReported) {
             $status = (string) $entry->status;
+            $reported = self::kind($kind->value, self::provider($entry));
 
             return $status === ''
-                ? self::provider($entry) . ' reported a status'
-                : self::provider($entry) .
-                        ' reported: ' .
-                        (PaymentStatus::tryFrom($status)?->label() ??
-                            self::words($status));
+                ? $reported
+                : $reported .
+                        ': ' .
+                        Translations::word(
+                            'ecommerce_payment_status_' . $status,
+                            $status
+                        );
         }
 
         if (!$kind->movesMoney()) {
-            return match ($kind) {
-                EntryKind::UnknownPayment => 'Unknown payment id',
-                default => self::words($kind->value),
-            };
+            return self::kind($kind->value);
         }
 
         $sentence =
-            match ($kind) {
-                EntryKind::Captured => 'Received',
-                EntryKind::Chargeback => 'Charged back',
-                default => self::words($kind->value),
-            } .
+            self::kind($kind->value) .
             ' ' .
             Money::format(self::signed($entry));
 
@@ -378,6 +373,8 @@ class LedgerManager extends Manager
      * The provider's own id for a movement, when it says something the
      * payment id does not; else null.
      *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
+     *
      * @param PaymentEntry $entry
      * @return string|null
      */
@@ -393,9 +390,11 @@ class LedgerManager extends Manager
     }
 
     /**
-     * The provider's dashboard page for the payment, on the first entry
-     * under its id — an attempt's start, or an unknown id's one entry — so
-     * a payment carries the link once.
+     * The provider's dashboard page for the payment, for the first entry
+     * under its id — an attempt's start, or an unknown id's one entry —
+     * else null.
+     *
+     * @deprecated Use {@see PaymentDashboard::url()}; removed in the next major.
      *
      * @param PaymentEntry $entry
      * @return string|null
@@ -411,8 +410,10 @@ class LedgerManager extends Manager
     }
 
     /**
-     * Whether the entry is one around the money rather than of it, and so
-     * muted: an attempt's start, or a status the provider reported.
+     * Whether the entry is one around the money rather than of it: an
+     * attempt's start, or a status the provider reported.
+     *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
      *
      * @param PaymentEntry $entry
      * @return bool
@@ -426,7 +427,9 @@ class LedgerManager extends Manager
     }
 
     /**
-     * A payment's heading: its provider and id.
+     * A payment's provider and id: "Mollie · tr_1".
+     *
+     * @deprecated No longer used by the ledger screen; removed in the next major.
      *
      * @param PaymentEntry $entry
      * @return string
@@ -459,18 +462,239 @@ class LedgerManager extends Manager
     }
 
     /**
-     * How a capture was paid — the provider's method code as stored, and the
-     * card's brand after a middle dot when there is one — or null on an entry
-     * that carries neither.
+     * How a capture was paid — the method's word, with the card's brand when
+     * there is one — or null on an entry that carries neither. The brand
+     * fills the method's `_card` word ("Terminal (Mastercard)"), or follows
+     * the method's word after a middle dot when it has none.
      *
      * @param PaymentEntry $entry
      * @return string|null
      */
     public static function method(PaymentEntry $entry): ?string
     {
-        $parts = array_filter([$entry->getMethod(), $entry->getCardLabel()]);
+        $method = $entry->getMethod();
+        $card = $entry->getCardLabel();
 
-        return $parts === [] ? null : implode(' · ', $parts);
+        if ($method === null) {
+            return $card;
+        }
+
+        $key = 'ecommerce_payment_method_' . $method;
+        $word = Translations::word($key, $method);
+
+        if ($card === null) {
+            return $word;
+        }
+
+        return Translations::word(
+            $key . '_card',
+            $word . ' · ' . $card,
+            null,
+            $card
+        );
+    }
+
+    /**
+     * A cell's text for the row dry hands it, which is a payment on the
+     * ledger's screens; anything else reads as the empty mark.
+     *
+     * @template T
+     * @param callable(LedgerPayment): T $cell
+     * @return callable(mixed): (T|null)
+     */
+    private static function ofPayment(callable $cell): callable
+    {
+        return static fn(
+            mixed $row
+        ): mixed => $row instanceof LedgerPayment ? $cell($row) : null;
+    }
+
+    /**
+     * The order as {@see order()} names it, escaped, and a link to the
+     * shop's order page once {@see OrderPage} has one.
+     *
+     * @param LedgerPayment $payment
+     * @return string|null Html.
+     */
+    private static function orderCell(LedgerPayment $payment): ?string
+    {
+        $order = $payment->order;
+        $text = self::order($payment);
+
+        if ($order === null || $text === null) {
+            return null;
+        }
+
+        $url = OrderPage::url($order);
+        $text = htmlspecialchars($text);
+
+        return $url === null
+            ? $text
+            : '<a href="' . htmlspecialchars($url) . '">' . $text . '</a>';
+    }
+
+    /**
+     * How the payment was paid, as its capture says ({@see method()}), or
+     * the empty mark: a provider names the method only once money comes in.
+     *
+     * @param LedgerPayment $payment
+     * @return string
+     */
+    private static function paidWith(LedgerPayment $payment): string
+    {
+        foreach ($payment->entries() as $entry) {
+            $method = self::method($entry);
+
+            if ($method !== null) {
+                return $method;
+            }
+        }
+
+        return self::NONE;
+    }
+
+    /**
+     * What happened to the payment, oldest first: "08:37 started → 08:37
+     * received € 174,65 → 08:37 mollie: paid". A step on another day than
+     * the start carries its date.
+     *
+     * @param LedgerPayment $payment
+     * @return string
+     */
+    private static function timeline(LedgerPayment $payment): string
+    {
+        $day = date('Y-m-d', $payment->created);
+        $steps = [];
+
+        foreach ($payment->entries() as $entry) {
+            $steps[] =
+                date(
+                    date('Y-m-d', $entry->created) === $day ? 'H:i' : 'd/m H:i',
+                    $entry->created
+                ) .
+                ' ' .
+                self::step($entry);
+        }
+
+        return implode(' → ', $steps);
+    }
+
+    /**
+     * One entry as a step of the timeline: its kind's step word, with the
+     * amount when it moves money; a reported status as the provider and
+     * the status, lower case.
+     *
+     * @param PaymentEntry $entry
+     * @return string
+     */
+    private static function step(PaymentEntry $entry): string
+    {
+        $kind = EntryKind::tryFrom($entry->kind);
+
+        if ($kind === EntryKind::StatusReported) {
+            $provider = mb_strtolower(self::provider($entry));
+            $status = (string) $entry->status;
+
+            return $status === ''
+                ? $provider
+                : $provider .
+                        ': ' .
+                        mb_strtolower(
+                            Translations::word(
+                                'ecommerce_payment_status_' . $status,
+                                $status
+                            )
+                        );
+        }
+
+        $word = Translations::word(
+            'ecommerce_ledger_step_' . $entry->kind,
+            str_replace('_', ' ', $entry->kind)
+        );
+
+        return $kind !== null && $kind->movesMoney()
+            ? $word . ' ' . Money::format(self::signed($entry))
+            : $word;
+    }
+
+    /**
+     * Where the payment ended up: `canceled` once the shop abandoned it,
+     * until money comes in; else the status the provider reported last;
+     * with none, `received` once money came in, `credited` for a credit,
+     * else `open`.
+     *
+     * @param LedgerPayment $payment
+     * @return string A status's value, `received`, `credited` or `open`.
+     */
+    private static function outcome(LedgerPayment $payment): string
+    {
+        $captured = $payment->has(EntryKind::Captured);
+
+        if (!$captured && $payment->has(EntryKind::AttemptAbandoned)) {
+            return PaymentStatus::Canceled->value;
+        }
+
+        $status = $payment->lastStatus();
+
+        if ($status !== null) {
+            return $status->value;
+        }
+
+        if ($captured) {
+            return 'received';
+        }
+
+        return $payment->has(EntryKind::Credited) ? 'credited' : 'open';
+    }
+
+    /**
+     * An outcome's word: Paid, Waiting, Partly refunded, Received,
+     * Credited, Open.
+     *
+     * @param string $outcome
+     * @return string
+     */
+    private static function outcomeWord(string $outcome): string
+    {
+        return Translations::word(
+            'ecommerce_payment_outcome_' . $outcome,
+            $outcome
+        );
+    }
+
+    /**
+     * An outcome's label colour: money in, gone wrong, come to nothing, or
+     * given back; neutral while it is still open, and for a credit.
+     *
+     * @param string $outcome
+     * @return string One of StringView's `STYLE_LABEL_*`
+     */
+    private static function outcomeStyle(string $outcome): string
+    {
+        return match ($outcome) {
+            PaymentStatus::Paid->value,
+            'received'
+                => StringView::STYLE_LABEL_SUCCESS,
+            PaymentStatus::Failed->value => StringView::STYLE_LABEL_ERROR,
+            PaymentStatus::Canceled->value,
+            PaymentStatus::Expired->value
+                => StringView::STYLE_LABEL_DISABLED,
+            PaymentStatus::Refunded->value,
+            PaymentStatus::PartiallyRefunded->value
+                => StringView::STYLE_LABEL_WARNING,
+            default => StringView::STYLE_LABEL_DEFAULT,
+        };
+    }
+
+    /**
+     * One of the screen's own words: its title, a column's header.
+     *
+     * @param string $key After `ecommerce_ledger_`.
+     * @return string
+     */
+    private static function word(string $key): string
+    {
+        return Translations::word('ecommerce_ledger_' . $key, $key);
     }
 
     /**
@@ -479,18 +703,26 @@ class LedgerManager extends Manager
      */
     private static function provider(PaymentEntry $entry): string
     {
-        return self::words($entry->provider);
+        return Translations::word(
+            'ecommerce_provider_' . $entry->provider,
+            $entry->provider
+        );
     }
 
     /**
-     * A stored word for a person: `partially_refunded` -> "Partially
-     * refunded". The ledger stores the providers' and the enums' own words.
+     * An entry kind's word; a reported status's takes the provider.
      *
-     * @param string $value
+     * @param string $kind
+     * @param string ...$values
      * @return string
      */
-    private static function words(string $value): string
+    private static function kind(string $kind, string ...$values): string
     {
-        return ucfirst(str_replace('_', ' ', $value));
+        return Translations::word(
+            'ecommerce_entry_kind_' . $kind,
+            $kind,
+            null,
+            ...$values
+        );
     }
 }
