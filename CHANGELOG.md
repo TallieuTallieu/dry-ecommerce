@@ -5,6 +5,16 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.34.0 - 2026-12-17
+
+### Features
+
+- **ecommerce:** Tell listeners when money comes in, the balance moves, and who canceled
+
+### Other changes
+
+- Merge the events-after-commit branch
+
 ## 3.33.0 - 2026-12-17
 
 ### Features
