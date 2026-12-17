@@ -12,6 +12,7 @@ use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
+use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCanceled;
@@ -39,29 +40,38 @@ class PaymentLedger
      */
     public const PROVIDER_MANUAL = 'manual';
 
-    /**
-     * @var DispatcherInterface
-     */
-    private DispatcherInterface $dispatcher;
+    private OrderEvents $events;
 
     private ClockInterface $clock;
 
     private ?PaymentInterface $payment;
 
     /**
-     * @param DispatcherInterface $dispatcher
+     * @param DispatcherInterface $dispatcher Where the events go when no
+     *                                        sender is given, unless it is
+     *                                        the booted app's own: then the
+     *                                        app's sender takes them.
      * @param ClockInterface|null $clock What now is for an entry's `created`
      *                                    and the order's `updated`.
      * @param PaymentInterface|null $payment The shop's gateway, asked to
      *                                       withdraw an attempt
      *                                       {@see abandon()} ends.
+     * @param OrderEvents|null $events The container's sender, with the
+     *                                 package's reactions and the lock's
+     *                                 queue. By default the booted app's
+     *                                 when $dispatcher is the app's own
+     *                                 (see {@see OrderEvents::shared()}),
+     *                                 else one that only dispatches, at
+     *                                 once, to $dispatcher, without the
+     *                                 reactions.
      */
     public function __construct(
         DispatcherInterface $dispatcher,
         ?ClockInterface $clock = null,
-        ?PaymentInterface $payment = null
+        ?PaymentInterface $payment = null,
+        ?OrderEvents $events = null
     ) {
-        $this->dispatcher = $dispatcher;
+        $this->events = $events ?? OrderEvents::shared($dispatcher);
         $this->clock = $clock ?? new HeldClock();
         $this->payment = $payment;
     }
@@ -461,7 +471,7 @@ class PaymentLedger
             return;
         }
 
-        $this->dispatcher->dispatch(Canceled::class, new Canceled($order));
+        $this->events->dispatch(new Canceled($order));
     }
 
     /**
@@ -647,7 +657,7 @@ class PaymentLedger
         }
 
         if ($event !== null) {
-            $this->dispatcher->dispatch($event, new $event($order));
+            $this->events->dispatch(new $event($order));
         }
     }
 

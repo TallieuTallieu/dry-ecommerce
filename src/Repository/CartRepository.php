@@ -34,7 +34,7 @@ class CartRepository extends Repository
     }
 
     /**
-     * Filter to the cart(s) pointing at one order — how the Paid listener
+     * Filter to the cart(s) pointing at one order — how the Paid reaction
      * finds the basket to soft-delete. See docs/payment.md.
      *
      * @param int $orderId The order's row id, not its public reference.

@@ -47,6 +47,26 @@ it('reads the order row and locks it in one statement', function (): void {
     ]);
 });
 
+it('reads the locked row as the class asked for', function (): void {
+    $repository = new CapturingOrderRepository();
+
+    $repository->lock(12);
+    $repository->lock(12, InMemoryOrder::class);
+
+    expect($repository->classes)->toBe([Order::class, InMemoryOrder::class]);
+});
+
+it('reads the locked copy as the order\'s own class', function (): void {
+    $lock = lockWithOrder();
+    $stale = new InMemoryOrder();
+    $stale->id = 12;
+
+    $lock->run(12, static fn(Order $order): null => null);
+    $lock->run($stale, static fn(Order $order): null => null);
+
+    expect($lock->classes)->toBe([Order::class, InMemoryOrder::class]);
+});
+
 it('answers null when there is no row to lock', function (): void {
     expect((new CapturingOrderRepository())->lock(12))->toBeNull();
 });

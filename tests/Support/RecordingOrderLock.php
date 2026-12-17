@@ -27,6 +27,13 @@ final class RecordingOrderLock extends OrderLock
     public array $orders = [];
 
     /**
+     * The class each lock read its row as, in order.
+     *
+     * @var list<class-string<Order>>
+     */
+    public array $classes = [];
+
+    /**
      * Record a step taken inside the callback, among the statements.
      *
      * @param string $step
@@ -37,9 +44,10 @@ final class RecordingOrderLock extends OrderLock
         $this->calls[] = $step;
     }
 
-    protected function lock(int $id): ?Order
+    protected function lock(int $id, string $class = Order::class): ?Order
     {
         $this->calls[] = 'lock ' . $id;
+        $this->classes[] = $class;
 
         return $this->orders[$id] ?? null;
     }

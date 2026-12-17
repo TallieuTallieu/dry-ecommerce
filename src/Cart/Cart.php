@@ -3,7 +3,6 @@
 namespace Tnt\Ecommerce\Cart;
 
 use Closure;
-use Oak\Dispatcher\Facade\Dispatcher;
 use Psr\Clock\ClockInterface;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
@@ -30,6 +29,7 @@ use Tnt\Ecommerce\Discount\CouponRefusal;
 use Tnt\Ecommerce\Discount\Reach;
 use Tnt\Ecommerce\Discount\RefusedCode;
 use Tnt\Ecommerce\Events\Order\Created;
+use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Model\Customer;
 use Tnt\Ecommerce\Model\DiscountCode;
@@ -91,6 +91,8 @@ class Cart implements CartInterface, TotalingInterface
 
     private ClockInterface $clock;
 
+    private OrderEvents $events;
+
     /**
      * @param ShopInterface $shop
      * @param CartStorageInterface $storage
@@ -107,6 +109,11 @@ class Cart implements CartInterface, TotalingInterface
      *                                                {@see RandomOrderReference}.
      * @param ClockInterface|null $clock What now is for `created` and
      *                                   `updated`.
+     * @param OrderEvents|null $events Sends {@see Created}. By default the
+     *                                 booted app's (see
+     *                                 {@see OrderEvents::shared()}), else
+     *                                 one that only dispatches, at once,
+     *                                 through oak's Dispatcher facade.
      */
     public function __construct(
         ShopInterface $shop,
@@ -117,7 +124,8 @@ class Cart implements CartInterface, TotalingInterface
         RedirectorInterface $redirector,
         ?TaxPolicy $tax = null,
         ?OrderReferenceInterface $references = null,
-        ?ClockInterface $clock = null
+        ?ClockInterface $clock = null,
+        ?OrderEvents $events = null
     ) {
         $this->shop = $shop;
         $this->storage = $storage;
@@ -128,6 +136,7 @@ class Cart implements CartInterface, TotalingInterface
         $this->tax = $tax ?? new TaxPolicy();
         $this->references = $references ?? new RandomOrderReference();
         $this->clock = $clock ?? new HeldClock();
+        $this->events = $events ?? OrderEvents::shared();
     }
 
     /**
@@ -730,13 +739,13 @@ class Cart implements CartInterface, TotalingInterface
             $line->setParent($parentLine);
         }
 
-        // The cart→order link — what the Paid listener follows back to
+        // The cart→order link — what the Paid reaction follows back to
         // soft-delete this cart once the money arrives.
         $this->storage->setOrderId((int) $order->id);
 
         // Created means placement — a re-placed order announces itself again,
         // so a listener on it must be idempotent per order id.
-        Dispatcher::dispatch(Created::class, new Created($order));
+        $this->events->dispatch(new Created($order));
 
         if ($callback) {
             call_user_func($callback, $order);

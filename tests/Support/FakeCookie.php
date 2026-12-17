@@ -57,8 +57,6 @@ final class FakeCookie implements CookieInterface
     }
 
     /**
-     * Oak 4 added delete() to the contract; harmless extra method on oak 3.
-     *
      * @param string $name
      * @return void
      */

@@ -1,5 +1,6 @@
 <?php
 
+use Oak\Contracts\Container\ContainerInterface;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Oak\Dispatcher\Dispatcher;
 use Psr\Clock\ClockInterface;
@@ -18,6 +19,8 @@ use Tnt\Ecommerce\Contracts\FulfillmentInterface;
 use Tnt\Ecommerce\Contracts\OrderReferenceInterface;
 use Tnt\Ecommerce\Contracts\UserResolverInterface;
 use Tnt\Ecommerce\EcommerceServiceProvider;
+use Tnt\Ecommerce\Events\OrderEvents;
+use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Fulfillment\InMemoryAttributeStorage;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Payment\Movement;
@@ -46,18 +49,17 @@ uses(Tests\TestCase::class)->in('Feature', 'Unit');
 */
 
 /**
- * A booted package, and the dispatcher its listeners are on.
+ * A booted package, and the dispatcher its events go out on.
  *
  * Moved here from CouponRedemptionTest for the same reason makeCart() lives
- * here: the payment status tests need the provider's listeners too, and a
- * global helper declared inside a test file is only available to the files
- * Pest happens to load after it.
+ * here: the payment status tests need the booted package too, and a global
+ * helper declared inside a test file is only available to the files Pest
+ * happens to load after it.
  *
- * Also points the facades at the booted container. The coupon tests do not
- * need that, but a test that runs Cart::checkout() against these listeners
- * does — checkout() dispatches Created through the Dispatcher facade, and the
- * facade has to reach the same dispatcher the provider registered on or the
- * listeners are never heard.
+ * Also points the facades at the booted container. A cart built by hand
+ * dispatches Created through the Dispatcher facade, which has to reach the
+ * same dispatcher a test listens on, and orderEvents() reaches the sender
+ * through the container facade.
  *
  * @return DispatcherInterface
  */
@@ -72,15 +74,19 @@ function bootEcommerce(): DispatcherInterface
     // Oak\Dispatcher\DispatcherServiceProvider binds this as a singleton.
     $app->singleton(DispatcherInterface::class, Dispatcher::class);
 
-    // The Paid listener resolves CartRelease out of the container, and the
+    // The Paid reaction resolves CartRelease out of the container, and the
     // real one queries ecommerce_cart. The fake keeps the production release
     // logic and answers the one query from memory, so every test here can
-    // dispatch Paid with the container stopped. The tests about the release
+    // send Paid with the container stopped. The tests about the release
     // itself bind their own and read it back.
     $app->singleton(CartRelease::class, FakeCartRelease::class);
 
-    // What register() binds; boot() hands it to Clock.
+    // What register() binds; boot() hands the clock to Clock, and the
+    // sender's reactions resolve from the container. orderEvents() reaches
+    // the sender.
     $app->singleton(ClockInterface::class, SystemClock::class);
+    $app->instance(ContainerInterface::class, $app);
+    $app->singleton(OrderEvents::class, OrderEvents::class);
 
     Oak\Facade::setContainer($app);
 
@@ -90,6 +96,21 @@ function bootEcommerce(): DispatcherInterface
     $dispatcher = $app->get(DispatcherInterface::class);
 
     return $dispatcher;
+}
+
+/**
+ * The booted package's sender ({@see bootEcommerce()}): the package's
+ * reactions, then the booted dispatcher. A test sends an order event
+ * through it as the ledger would.
+ *
+ * @return OrderEvents
+ */
+function orderEvents(): OrderEvents
+{
+    /** @var OrderEvents $events */
+    $events = Container::instance()->get(OrderEvents::class);
+
+    return $events;
 }
 
 /**

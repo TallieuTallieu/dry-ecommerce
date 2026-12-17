@@ -611,18 +611,12 @@ Which figures each row reads matters once an order is
 | `refunded`/`partial` | paid and returned only                    | a credit is never a refund, however large                       |
 | never                | the stored balance                        | a total raised after payment leaves the order `paid`, and owing |
 
-The ledger dispatches the matching event **only when the derived status
-changes**:
-
-| Status               | Event                      |
-| -------------------- | -------------------------- |
-| `paid`               | `Paid`, not once canceled  |
-| `failed`             | `PaymentFailed`            |
-| `canceled`           | `PaymentCanceled`          |
-| `expired`            | `PaymentExpired`           |
-| `refunded`           | `PaymentRefunded`          |
-| `partially_refunded` | `PaymentPartiallyRefunded` |
-| `pending`            | nothing                    |
+The ledger dispatches the matching event — `Paid` for `paid`,
+`PaymentFailed` for `failed` and so on, nothing for `pending` — **only when
+the derived status changes**. The events, their parent
+`PaymentCameToNothing`, and when they go out — at once, or after an
+[`OrderLock`](orders.md#locking-an-order)'s commit — are in
+[Events](events.md#the-order-events).
 
 Several things follow from the rule, and none of them needs a transition
 guard:
@@ -670,18 +664,21 @@ them apart by the amounts, so no gateway has to:
 
 Placing an order deliberately leaves the cart standing. With an asynchronous
 gateway, a failed or canceled payment must bring the visitor back to a basket
-that is still there. The basket is finally spent at `Paid`, so the provider's
-listener follows the [cart→order link](cart.md#the-cart-order-link) and
+that is still there. The basket is finally spent at `Paid`, so the package
+follows the [cart→order link](cart.md#the-cart-order-link) and
 **soft-deletes** the cart: `ecommerce_cart.deleted = time()`, found through
 `CartRepository::byOrder()`. The row survives with its order link intact, for
 provenance. Both storages treat it as absent from then on, so the payer's next
 visit starts an empty cart. The same `Paid` also redeems the order's coupon
 ([Discounts](discounts.md)).
 
-Those are the only listeners the package registers. `Paid` fires from the
-ledger's dispatch, once per change to `paid`. A synchronous shop that still
-calls `$cart->clear()` after checkout keeps working, because the hard delete
-just gets there first.
+Those are the package's only reactions, and they are not listeners: the
+event sender runs them before any listener, whatever order the service
+providers were registered in, so a shop's `Paid` listener finds the coupon
+redeemed and the cart released. See [Events](events.md#in-what-order).
+`Paid` fires from the ledger, once per change to `paid`. A synchronous shop
+that still calls `$cart->clear()` after checkout keeps working, because the
+hard delete just gets there first.
 
 ## Writing a gateway
 
@@ -735,7 +732,10 @@ public function pay(OrderInterface $order): PaymentOutcome
 
 When the provider announces a change, the package's `PaymentWebhook` finds the
 order through the ledger (`provider` + `payment_id`, on any attempt). It then
-asks the gateway for a report and hands it to `PaymentLedger::apply()`.
+asks the gateway for a report and, under the order's
+[lock](orders.md#locking-an-order), hands it to `PaymentLedger::apply()` with
+the order as read under the lock. The gateway is asked before the lock is
+taken, so the row is never held while the provider answers.
 Interrogate the provider's API, and never trust the webhook body:
 
 ```php
@@ -808,6 +808,13 @@ registers one webhook route and points it at the handler:
 },
 ```
 
+Take the handler from the container, as above: that is how it gets the
+container's `OrderLock`. One built by hand without it applies the report
+unlocked. Call `handle()` outside a transaction of your own: the lock
+[refuses to start inside one](orders.md#locking-an-order), and throws. A
+subclass that overrides the constructor passes the lock on to the parent's,
+or its webhook runs unlocked too.
+
 `handle()` throws `UnknownPayment` when no attempt carries the id, after
 recording one `unknown_payment` entry. Answer the provider with a 404 and let
 it retry or give up. Swallowing the exception would tell a provider posting
@@ -832,4 +839,5 @@ parameters. The visitor's return proves only that they came back.
 - [Orders](orders.md): what an order looks like when `pay()` receives it,
   and its money figures
 - [Discounts](discounts.md): why redemption hangs off `Paid`
+- [Events](events.md): when the payment events go out, and in what order
 - [Admin](admin.md): the read-only Ledger screen

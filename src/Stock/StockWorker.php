@@ -118,10 +118,7 @@ class StockWorker implements StockWorkerInterface
             $stockItem->save();
         }
 
-        Dispatcher::dispatch(
-            Incremented::class,
-            new Incremented($this, $buyable, $quantity)
-        );
+        Dispatcher::dispatch(new Incremented($this, $buyable, $quantity));
     }
 
     /**
@@ -160,10 +157,7 @@ class StockWorker implements StockWorkerInterface
         $stockItem->quantity = $remaining;
         $stockItem->save();
 
-        Dispatcher::dispatch(
-            Decremented::class,
-            new Decremented($this, $buyable, $quantity)
-        );
+        Dispatcher::dispatch(new Decremented($this, $buyable, $quantity));
     }
 
     /**

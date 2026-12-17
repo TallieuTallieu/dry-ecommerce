@@ -6,6 +6,7 @@ namespace Tests\Support;
 
 use Tnt\Ecommerce\Contracts\PaymentGatewayInterface;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Payment\PaymentWebhook;
 
 /**
@@ -23,12 +24,14 @@ final class InMemoryPaymentWebhook extends PaymentWebhook
     /**
      * @param PaymentGatewayInterface $gateway
      * @param InMemoryPaymentLedger $ledger
+     * @param OrderLock|null $lock
      */
     public function __construct(
         PaymentGatewayInterface $gateway,
-        InMemoryPaymentLedger $ledger
+        InMemoryPaymentLedger $ledger,
+        ?OrderLock $lock = null
     ) {
-        parent::__construct($gateway, $ledger);
+        parent::__construct($gateway, $ledger, $lock);
 
         $this->entries = $ledger;
     }

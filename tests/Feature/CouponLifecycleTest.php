@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 /*
  * The package's own coupon from cart to paid order, through the real Paid
- * listener — the closure EcommerceServiceProvider registers, reached by
- * booting the provider and dispatching, as CouponRedemptionTest does.
+ * reaction — run by the container's OrderEvents, reached by booting the
+ * provider and sending through it, as CouponRedemptionTest does.
  *
  * InMemoryCoupon keeps the coupon's row in a CouponStore shared by every
  * instance of it, so two orders paying at once are two instances — two
@@ -57,9 +57,9 @@ it(
         $one = orderPlacedWith($first, 1, 3000);
         $two = orderPlacedWith($second, 2, 3000);
 
-        $dispatcher = bootEcommerce();
-        $dispatcher->dispatch(Paid::class, new Paid($one));
-        $dispatcher->dispatch(Paid::class, new Paid($two));
+        bootEcommerce();
+        orderEvents()->dispatch(new Paid($one));
+        orderEvents()->dispatch(new Paid($two));
 
         expect($store->coupons[(int) $first->id])->toBe([
             'balance' => 0,
@@ -81,15 +81,9 @@ it(
         $first = InMemoryCoupon::percentage(10)->keptIn($store);
         $second = $first->loadedAgain();
 
-        $dispatcher = bootEcommerce();
-        $dispatcher->dispatch(
-            Paid::class,
-            new Paid(orderPlacedWith($first, 1, 500))
-        );
-        $dispatcher->dispatch(
-            Paid::class,
-            new Paid(orderPlacedWith($second, 2, 700))
-        );
+        bootEcommerce();
+        orderEvents()->dispatch(new Paid(orderPlacedWith($first, 1, 500)));
+        orderEvents()->dispatch(new Paid(orderPlacedWith($second, 2, 700)));
 
         expect($store->coupons[(int) $first->id]['uses'])->toBe(2);
         expect($store->redemptions[1]['shortfall'])->toBe(0);
@@ -109,15 +103,9 @@ it(
         $first = $coupon->keptIn($store);
         $second = $first->loadedAgain();
 
-        $dispatcher = bootEcommerce();
-        $dispatcher->dispatch(
-            Paid::class,
-            new Paid(orderPlacedWith($first, 1, 3000))
-        );
-        $dispatcher->dispatch(
-            Paid::class,
-            new Paid(orderPlacedWith($second, 2, 3000))
-        );
+        bootEcommerce();
+        orderEvents()->dispatch(new Paid(orderPlacedWith($first, 1, 3000)));
+        orderEvents()->dispatch(new Paid(orderPlacedWith($second, 2, 3000)));
 
         expect($store->coupons[(int) $first->id])->toBe([
             'balance' => 2000,
@@ -133,9 +121,9 @@ it('redeems nothing on a second Paid for the same order', function (): void {
     $coupon = InMemoryCoupon::fixed(5000)->keptIn($store);
     $order = orderPlacedWith($coupon, 1, 3000);
 
-    $dispatcher = bootEcommerce();
-    $dispatcher->dispatch(Paid::class, new Paid($order));
-    $dispatcher->dispatch(Paid::class, new Paid($order));
+    bootEcommerce();
+    orderEvents()->dispatch(new Paid($order));
+    orderEvents()->dispatch(new Paid($order));
 
     expect($store->coupons[(int) $coupon->id])->toBe([
         'balance' => 2000,

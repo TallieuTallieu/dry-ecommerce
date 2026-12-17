@@ -9,7 +9,7 @@ use dry\orm\relationship\HasMany;
  *
  * Columns are magic properties on dry's ORM; the annotations below are what
  * lets static analysis see them. `deleted` is the soft-delete mark the Paid
- * listener writes — a soft-deleted cart keeps its `order` link forever, which
+ * reaction writes — a soft-deleted cart keeps its `order` link forever, which
  * is the provenance the row survives for. See docs/cart.md.
  *
  * @property int|null $id
