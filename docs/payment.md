@@ -527,6 +527,38 @@ and leaves the attempt live.
   restart, money received) or canceled, it reads as
   [to give back](#the-balance).
 
+## A gateway in test mode
+
+A gateway that can run on its provider's test environment, where no real
+money moves (a Mollie `test_` key, a sandbox account), implements the
+optional `TestModeInterface`:
+
+```php
+interface TestModeInterface
+{
+    public function isTestMode(): bool;
+}
+```
+
+The package never asks it: an order paid in test mode is recorded, reads
+`paid` and fires `Paid` like any other. What a test order is, is the
+shop's. A shop that wants to mark its own asks the gateway each time it
+starts a payment, and keeps the answer where it chooses:
+
+```php
+use Tnt\Ecommerce\Contracts\PaymentInterface;
+use Tnt\Ecommerce\Contracts\TestModeInterface;
+
+$gateway = $app->get(PaymentInterface::class);
+$inTestMode = $gateway instanceof TestModeInterface && $gateway->isTestMode();
+```
+
+- **It says how the gateway runs now.** It knows nothing of an order paid
+  before the key changed, so keep the answer at the time of the payment.
+- **A gateway without it is not in test mode.** `NullPayment` does not
+  implement it: it moves no money either, but it is no provider's test
+  environment. A shop that counts its orders as tests says so itself.
+
 ## Money outside the gateway
 
 Money the shop took itself, at the counter or by bank transfer, is recorded
@@ -818,6 +850,13 @@ payment, so [abandoning](#abandoning-an-attempt) it really stops it taking
 money. Cancel it at the provider and report it as `reportOf()` would,
 including a capture when it was paid first. Return `null` when the provider
 says nothing; throw when it cannot be asked.
+
+### isTestMode(): say it runs on test, optionally
+
+Implement `TestModeInterface` when the provider has a test environment, so a
+shop can [tell its test orders apart](#a-gateway-in-test-mode). Answer from
+what the gateway runs on, e.g. the configured key, without asking the
+provider: a shop may ask on every placement.
 
 ### What the project wires
 
