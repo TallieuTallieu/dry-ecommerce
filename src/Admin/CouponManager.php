@@ -125,7 +125,7 @@ class CouponManager extends Manager
                     TextEntry::create('code')
                         ->set_label('Code')
                         ->set_copyable(),
-                ]),
+                ])->set_columns(1),
                 ...self::limits(),
                 Conditional::create()->add($isPercentage, [self::maxUses()]),
                 IntegerEdit::create('uses')->set_label('Uses')->set_disabled(),

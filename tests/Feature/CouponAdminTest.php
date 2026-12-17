@@ -152,6 +152,7 @@ it('asks a code on create only, and offers to copy it', function (): void {
         )
     );
     expect($entries)->toHaveCount(1);
+    expect($entries[0]->columns)->toBe(1);
 
     $code = $entries[0]->components[0];
     assert($code instanceof TextEntry);
