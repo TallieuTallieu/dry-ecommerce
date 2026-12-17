@@ -107,4 +107,25 @@ return [
     'ecommerce_ledger_step_unknown_payment' => 'onbekende betalings-id',
     'ecommerce_ledger_step_credited' => 'gecrediteerd',
     'ecommerce_ledger_step_attempt_abandoned' => 'stopgezet',
+
+    // The order log: a package line by OrderLogKind, %s an amount; then
+    // its screen's title and column headers.
+    'ecommerce_order_log_placed' => 'Geplaatst, totaal %s',
+    'ecommerce_order_log_replaced' => 'Opnieuw geplaatst, totaal %s',
+    'ecommerce_order_log_money_received' => 'Ontvangen %s',
+    'ecommerce_order_log_credited' => 'Gecrediteerd %s',
+    'ecommerce_order_log_balance_changed' => 'Saldo %s → %s',
+    'ecommerce_order_log_paid' => 'Betaald',
+    'ecommerce_order_log_payment_failed' => 'Betaling mislukt',
+    'ecommerce_order_log_payment_canceled' => 'Betaling geannuleerd',
+    'ecommerce_order_log_payment_expired' => 'Betaling verlopen',
+    'ecommerce_order_log_payment_refunded' => 'Terugbetaald',
+    'ecommerce_order_log_payment_partially_refunded' => 'Deels terugbetaald',
+    'ecommerce_order_log_canceled' => 'Geannuleerd door winkel',
+    'ecommerce_order_log_title' => 'Logboek',
+    'ecommerce_order_log_singular' => 'regel',
+    'ecommerce_order_log_plural' => 'regels',
+    'ecommerce_order_log_column_when' => 'Wanneer',
+    'ecommerce_order_log_column_what' => 'Wat',
+    'ecommerce_order_log_column_by' => 'Door',
 ];

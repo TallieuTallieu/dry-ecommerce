@@ -91,6 +91,10 @@ written. A nested `run()` waits for the outermost.
 The [payment webhook](payment.md#what-the-project-wires) applies its report
 inside the lock, so its events go out after its commit.
 
+Receiving an event, before keeping or sending it, the sender writes its
+line in the [order log](order-log.md) when that is on: inside a lock the
+line commits or rolls back with the change.
+
 All of this goes through one sender, `Tnt\Ecommerce\Events\OrderEvents`, a
 container singleton the lock, the ledger, the cart and the webhook take from
 the container. A `PaymentLedger` or `Cart` built by hand with `new` and no
@@ -151,3 +155,4 @@ its commit.
 - [Orders](orders.md#locking-an-order): the lock
 - [Payment](payment.md#deriving-the-status): when the payment events go out
 - [ADR 0002](adr/0002-events-after-commit-the-packages-reactions-first.md)
+- [Order log](order-log.md): a line per event, written at dispatch

@@ -353,6 +353,7 @@ whose admin reads English sets `\dry\http\Response::$language = 'en';` in its
 | `ecommerce_payment_outcome_<outcome>`    | a payment's outcome on the Ledger: `pending` reads "Waiting"; also `received`, `open` |
 | `ecommerce_ledger_step_<kind>`           | an entry as a step of the Ledger's timeline: `captured` reads "received"              |
 | `ecommerce_ledger_<word>`                | the Ledger's `title`, `intro`, `singular`, `plural` and `column_<column>` headers     |
+| `ecommerce_order_log_<kind>`             | an [order log](order-log.md#its-words) line, and its screen's own words               |
 
 `ecommerce_entry_kind_status_reported` takes the provider for its `%s`
 ("%s reported", then the status after a colon). A method without a `_card`

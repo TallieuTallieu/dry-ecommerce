@@ -105,4 +105,26 @@ return [
         'identifiant de paiement inconnu',
     'ecommerce_ledger_step_credited' => 'crédité',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandonné',
+
+    // The order log: a package line by OrderLogKind, %s an amount; then
+    // its screen's title and column headers.
+    'ecommerce_order_log_placed' => 'Passée, total %s',
+    'ecommerce_order_log_replaced' => 'Repassée, total %s',
+    'ecommerce_order_log_money_received' => 'Reçu %s',
+    'ecommerce_order_log_credited' => 'Crédité %s',
+    'ecommerce_order_log_balance_changed' => 'Solde %s → %s',
+    'ecommerce_order_log_paid' => 'Payée',
+    'ecommerce_order_log_payment_failed' => 'Paiement échoué',
+    'ecommerce_order_log_payment_canceled' => 'Paiement annulé',
+    'ecommerce_order_log_payment_expired' => 'Paiement expiré',
+    'ecommerce_order_log_payment_refunded' => 'Remboursée',
+    'ecommerce_order_log_payment_partially_refunded' =>
+        'Partiellement remboursée',
+    'ecommerce_order_log_canceled' => 'Annulée par la boutique',
+    'ecommerce_order_log_title' => 'Historique',
+    'ecommerce_order_log_singular' => 'ligne',
+    'ecommerce_order_log_plural' => 'lignes',
+    'ecommerce_order_log_column_when' => 'Quand',
+    'ecommerce_order_log_column_what' => 'Quoi',
+    'ecommerce_order_log_column_by' => 'Par',
 ];
