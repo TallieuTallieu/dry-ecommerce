@@ -64,6 +64,14 @@ own, and its event goes out right after it. So `Created` goes out before
 paid. Inside a transaction of your own the events also go out at once,
 before your commit: a listener can act on rows that are then rolled back.
 
+**The ledger's, at the end of its call.** One call of `PaymentLedger`
+(`start()`, `apply()`, `receive()`, `credit()`, `cancel()`, …) keeps the
+events it dispatches and sends them once its last write is done: the entries,
+the balance and `payment_status` are all written before any listener runs. A
+call made inside another, `start()` recomputing, sends with the outermost.
+When a write throws partway, the events of what was already written still go
+out, then that throwable leaves the call.
+
 **Inside [`OrderLock::run()`](orders.md#locking-an-order), after the
 commit.** The outermost `run()` keeps every order event dispatched inside
 it, and sends them in the order they were dispatched once it has committed
@@ -113,6 +121,10 @@ redeemed.
 **Outside a lock** it takes the event down: the listeners after it do not
 run, and the throwable leaves the call that wrote: `place()`, the ledger's
 method, the webhook's `handle()`. What was written before stays written.
+Within one ledger call it stops neither the ledger's writes, done by then,
+nor its other events: a listener on `MoneyReceived` that throws still leaves
+the order paid, and `Paid` still goes out, with its reactions; then the first
+throwable leaves the call.
 
 **After a lock's commit** the change is committed already, and nothing is
 rolled back. The remaining events still go out, each with its reactions;

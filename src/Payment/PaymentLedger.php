@@ -7,6 +7,7 @@ namespace Tnt\Ecommerce\Payment;
 use dry\db\Connection;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Psr\Clock\ClockInterface;
+use Throwable;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Clock\HeldClock;
@@ -17,6 +18,7 @@ use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Credited;
 use Tnt\Ecommerce\Events\Order\MoneyReceived;
+use Tnt\Ecommerce\Events\Order\OrderEvent;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Events\Order\PaymentCanceled;
 use Tnt\Ecommerce\Events\Order\PaymentExpired;
@@ -48,6 +50,14 @@ class PaymentLedger
     private ClockInterface $clock;
 
     private ?PaymentInterface $payment;
+
+    /**
+     * The events of the public call under way, sent once it is done; null
+     * while none is ({@see holding()}).
+     *
+     * @var list<OrderEvent>|null
+     */
+    private ?array $held = null;
 
     /**
      * @param DispatcherInterface $dispatcher Where the events go when no
@@ -93,60 +103,63 @@ class PaymentLedger
         string $provider,
         PaymentOutcome $outcome
     ): void {
-        $order->forgetPaymentEntries();
+        $this->holding(function () use ($order, $provider, $outcome): void {
+            $order->forgetPaymentEntries();
 
-        $paymentId = match (true) {
-            $outcome instanceof PaymentRedirect => $outcome->paymentId,
-            $outcome instanceof PaymentSettled => $outcome->report->paymentId,
-            $outcome instanceof PaymentRefused => $outcome->paymentId,
-            default => null,
-        };
+            $paymentId = match (true) {
+                $outcome instanceof PaymentRedirect => $outcome->paymentId,
+                $outcome instanceof PaymentSettled => $outcome->report
+                    ->paymentId,
+                $outcome instanceof PaymentRefused => $outcome->paymentId,
+                default => null,
+            };
 
-        if ($paymentId === null) {
-            // Refused before the provider handed out an id: no attempt to
-            // file anything under, so nothing is written to the ledger and
-            // the column says failed on its own — as a refused attempt with
-            // an id would read, unless the order is already paid in full.
-            $this->rebalance($order);
-            $this->settle(
-                $order,
-                $this->isPaidInFull($order)
-                    ? PaymentStatus::Paid
-                    : PaymentStatus::Failed
+            if ($paymentId === null) {
+                // Refused before the provider handed out an id: no attempt to
+                // file anything under, so nothing is written to the ledger and
+                // the column says failed on its own — as a refused attempt with
+                // an id would read, unless the order is already paid in full.
+                $this->rebalance($order);
+                $this->settle(
+                    $order,
+                    $this->isPaidInFull($order)
+                        ? PaymentStatus::Paid
+                        : PaymentStatus::Failed
+                );
+
+                return;
+            }
+
+            $this->write(
+                $this->entry(
+                    $order,
+                    $provider,
+                    $paymentId,
+                    EntryKind::AttemptStarted
+                )
             );
 
-            return;
-        }
+            $order->payment_id = $paymentId;
+            $order->saveColumns('payment_id');
 
-        $this->write(
-            $this->entry(
-                $order,
-                $provider,
-                $paymentId,
-                EntryKind::AttemptStarted
-            )
-        );
+            if ($outcome instanceof PaymentSettled) {
+                $this->apply($order, $provider, $outcome->report);
 
-        $order->payment_id = $paymentId;
-        $order->saveColumns('payment_id');
+                return;
+            }
 
-        if ($outcome instanceof PaymentSettled) {
-            $this->apply($order, $provider, $outcome->report);
+            if ($outcome instanceof PaymentRefused) {
+                $this->apply(
+                    $order,
+                    $provider,
+                    new PaymentReport($paymentId, PaymentStatus::Failed)
+                );
 
-            return;
-        }
+                return;
+            }
 
-        if ($outcome instanceof PaymentRefused) {
-            $this->apply(
-                $order,
-                $provider,
-                new PaymentReport($paymentId, PaymentStatus::Failed)
-            );
-
-            return;
-        }
-
-        $this->recompute($order);
+            $this->recompute($order);
+        });
     }
 
     /**
@@ -164,107 +177,113 @@ class PaymentLedger
         string $provider,
         PaymentReport $report
     ): void {
-        $order->forgetPaymentEntries();
+        $this->holding(function () use ($order, $provider, $report): void {
+            $order->forgetPaymentEntries();
 
-        /** @var array<string, true> $written provider|kind|reference */
-        $written = [];
+            /** @var array<string, true> $written provider|kind|reference */
+            $written = [];
 
-        // An attempt starts out pending, so a pending report on a fresh
-        // attempt is no change.
-        $lastStatus = PaymentStatus::Pending;
+            // An attempt starts out pending, so a pending report on a fresh
+            // attempt is no change.
+            $lastStatus = PaymentStatus::Pending;
 
-        foreach ($order->getPaymentEntries() as $entry) {
-            if ($entry->reference !== null) {
-                $written[
-                    self::key($entry->provider, $entry->kind, $entry->reference)
-                ] = true;
-            }
-
-            if (
-                $entry->kind === EntryKind::StatusReported->value &&
-                $entry->provider === $provider &&
-                $entry->payment_id === $report->paymentId
-            ) {
-                $lastStatus = $entry->getStatus() ?? PaymentStatus::Pending;
-            }
-        }
-
-        // Reversals last, so one listed before the movement it undoes still
-        // finds its counterpart.
-        $movements = $report->movements;
-        usort(
-            $movements,
-            static fn(
-                Movement $a,
-                Movement $b
-            ): int => ($a->kind->reverses() !== null) <=>
-                ($b->kind->reverses() !== null)
-        );
-
-        foreach ($movements as $movement) {
-            $key = self::key(
-                $provider,
-                $movement->kind->value,
-                $movement->reference
-            );
-
-            if (isset($written[$key])) {
-                continue;
-            }
-
-            $undoes = $movement->kind->reverses();
-
-            if (
-                $undoes !== null &&
-                !isset(
+            foreach ($order->getPaymentEntries() as $entry) {
+                if ($entry->reference !== null) {
                     $written[
                         self::key(
-                            $provider,
-                            $undoes->value,
-                            $movement->reference
+                            $entry->provider,
+                            $entry->kind,
+                            $entry->reference
                         )
-                    ]
-                )
-            ) {
-                continue;
+                    ] = true;
+                }
+
+                if (
+                    $entry->kind === EntryKind::StatusReported->value &&
+                    $entry->provider === $provider &&
+                    $entry->payment_id === $report->paymentId
+                ) {
+                    $lastStatus = $entry->getStatus() ?? PaymentStatus::Pending;
+                }
             }
 
-            $entry = $this->entry(
-                $order,
-                $provider,
-                $report->paymentId,
-                $movement->kind
+            // Reversals last, so one listed before the movement it undoes still
+            // finds its counterpart.
+            $movements = $report->movements;
+            usort(
+                $movements,
+                static fn(
+                    Movement $a,
+                    Movement $b
+                ): int => ($a->kind->reverses() !== null) <=>
+                    ($b->kind->reverses() !== null)
             );
-            $entry->amount = $movement->amount;
-            $entry->reference = $movement->reference;
 
-            // How it was paid belongs to the money that arrived, so only a
-            // capture carries it. Written once, with the capture: a later
-            // report naming the method does not touch an entry already
-            // written.
-            if ($movement->kind === EntryKind::Captured) {
-                $entry->method = self::nonEmpty($report->method);
-                $entry->card_label = self::nonEmpty($report->cardLabel);
+            foreach ($movements as $movement) {
+                $key = self::key(
+                    $provider,
+                    $movement->kind->value,
+                    $movement->reference
+                );
+
+                if (isset($written[$key])) {
+                    continue;
+                }
+
+                $undoes = $movement->kind->reverses();
+
+                if (
+                    $undoes !== null &&
+                    !isset(
+                        $written[
+                            self::key(
+                                $provider,
+                                $undoes->value,
+                                $movement->reference
+                            )
+                        ]
+                    )
+                ) {
+                    continue;
+                }
+
+                $entry = $this->entry(
+                    $order,
+                    $provider,
+                    $report->paymentId,
+                    $movement->kind
+                );
+                $entry->amount = $movement->amount;
+                $entry->reference = $movement->reference;
+
+                // How it was paid belongs to the money that arrived, so only a
+                // capture carries it. Written once, with the capture: a later
+                // report naming the method does not touch an entry already
+                // written.
+                if ($movement->kind === EntryKind::Captured) {
+                    $entry->method = self::nonEmpty($report->method);
+                    $entry->card_label = self::nonEmpty($report->cardLabel);
+                }
+
+                $this->write($entry);
+                $this->announce($order, $entry);
+
+                $written[$key] = true;
             }
 
-            $this->write($entry);
-            $this->announce($order, $entry);
+            if ($report->status !== $lastStatus) {
+                $entry = $this->entry(
+                    $order,
+                    $provider,
+                    $report->paymentId,
+                    EntryKind::StatusReported
+                );
+                $entry->status = $report->status->value;
+                $this->write($entry);
+            }
 
-            $written[$key] = true;
-        }
-
-        if ($report->status !== $lastStatus) {
-            $entry = $this->entry(
-                $order,
-                $provider,
-                $report->paymentId,
-                EntryKind::StatusReported
-            );
-            $entry->status = $report->status->value;
-            $this->write($entry);
-        }
-
-        $this->recompute($order);
+            $this->recompute($order);
+        });
     }
 
     /**
@@ -292,11 +311,18 @@ class PaymentLedger
         string $provider,
         string $reference
     ): void {
-        $this->writeOwn(
+        $this->holding(function () use (
             $order,
+            $amount,
             $provider,
-            new Movement(EntryKind::Credited, $reference, $amount)
-        );
+            $reference
+        ): void {
+            $this->writeOwn(
+                $order,
+                $provider,
+                new Movement(EntryKind::Credited, $reference, $amount)
+            );
+        });
     }
 
     /**
@@ -320,37 +346,42 @@ class PaymentLedger
         Order $order,
         PaymentInterface $gateway
     ): PaymentOutcome {
-        $order->forgetPaymentEntries();
+        return $this->holding(function () use (
+            $order,
+            $gateway
+        ): PaymentOutcome {
+            $order->forgetPaymentEntries();
 
-        if ($order->getState() === OrderState::Draft) {
-            throw NotPlaced::toRestart($order);
-        }
+            if ($order->getState() === OrderState::Draft) {
+                throw NotPlaced::toRestart($order);
+            }
 
-        if ($order->getState() === OrderState::Canceled) {
-            throw AlreadyCanceled::toRestart($order);
-        }
+            if ($order->getState() === OrderState::Canceled) {
+                throw AlreadyCanceled::toRestart($order);
+            }
 
-        if (!$order->isRePlaceable()) {
-            throw AlreadyPaid::toRestart($order);
-        }
+            if (!$order->isRePlaceable()) {
+                throw AlreadyPaid::toRestart($order);
+            }
 
-        $this->abandon($order);
+            $this->abandon($order);
 
-        // The attempt may have been paid before it was withdrawn.
-        if (!$order->isRePlaceable()) {
-            throw AlreadyPaid::toRestart($order);
-        }
+            // The attempt may have been paid before it was withdrawn.
+            if (!$order->isRePlaceable()) {
+                throw AlreadyPaid::toRestart($order);
+            }
 
-        // No current attempt until pay() starts one, as Cart::place() does:
-        // a refusal then still moves the status, and dispatches.
-        $order->payment_id = null;
-        $order->saveColumns('payment_id');
-        $this->recompute($order);
+            // No current attempt until pay() starts one, as Cart::place() does:
+            // a refusal then still moves the status, and dispatches.
+            $order->payment_id = null;
+            $order->saveColumns('payment_id');
+            $this->recompute($order);
 
-        $outcome = $gateway->pay($order);
-        $this->start($order, $gateway->provider(), $outcome);
+            $outcome = $gateway->pay($order);
+            $this->start($order, $gateway->provider(), $outcome);
 
-        return $outcome;
+            return $outcome;
+        });
     }
 
     /**
@@ -370,39 +401,41 @@ class PaymentLedger
      */
     public function abandon(Order $order): void
     {
-        $order->forgetPaymentEntries();
-
-        if (!$order->hasLiveAttempt()) {
-            return;
-        }
-
-        $paymentId = (string) $order->payment_id;
-        $provider = $this->providerOf($order, $paymentId);
-
-        $report =
-            $this->payment instanceof CancelsPaymentInterface &&
-            $this->payment->provider() === $provider
-                ? $this->payment->cancel($paymentId)
-                : null;
-
-        if ($report !== null) {
-            $this->apply($order, $provider, $report);
+        $this->holding(function () use ($order): void {
+            $order->forgetPaymentEntries();
 
             if (!$order->hasLiveAttempt()) {
                 return;
             }
-        }
 
-        $this->write(
-            $this->entry(
-                $order,
-                $provider,
-                $paymentId,
-                EntryKind::AttemptAbandoned
-            )
-        );
+            $paymentId = (string) $order->payment_id;
+            $provider = $this->providerOf($order, $paymentId);
 
-        $this->recompute($order);
+            $report =
+                $this->payment instanceof CancelsPaymentInterface &&
+                $this->payment->provider() === $provider
+                    ? $this->payment->cancel($paymentId)
+                    : null;
+
+            if ($report !== null) {
+                $this->apply($order, $provider, $report);
+
+                if (!$order->hasLiveAttempt()) {
+                    return;
+                }
+            }
+
+            $this->write(
+                $this->entry(
+                    $order,
+                    $provider,
+                    $paymentId,
+                    EntryKind::AttemptAbandoned
+                )
+            );
+
+            $this->recompute($order);
+        });
     }
 
     /**
@@ -432,12 +465,19 @@ class PaymentLedger
     ): void {
         $reference ??= self::PROVIDER_MANUAL . '_' . bin2hex(random_bytes(8));
 
-        $this->writeOwn(
+        $this->holding(function () use (
             $order,
-            self::PROVIDER_MANUAL,
-            new Movement(EntryKind::Captured, $reference, $amount),
-            self::nonEmpty($method)
-        );
+            $amount,
+            $method,
+            $reference
+        ): void {
+            $this->writeOwn(
+                $order,
+                self::PROVIDER_MANUAL,
+                new Movement(EntryKind::Captured, $reference, $amount),
+                self::nonEmpty($method)
+            );
+        });
     }
 
     /**
@@ -465,36 +505,38 @@ class PaymentLedger
         ?string $reason = null,
         ?string $by = null
     ): bool {
-        $order->forgetPaymentEntries();
+        return $this->holding(function () use ($order, $reason, $by): bool {
+            $order->forgetPaymentEntries();
 
-        if ($order->getState() === OrderState::Draft) {
-            throw NotPlaced::order($order);
-        }
+            if ($order->getState() === OrderState::Draft) {
+                throw NotPlaced::order($order);
+            }
 
-        $before = $order->balance;
-        $canceledAt = $order->canceled_at;
+            $before = $order->balance;
+            $canceledAt = $order->canceled_at;
 
-        // The balance reads the state: set it first, and both land in one
-        // write — never a canceled order still owing its total.
-        $order->state = OrderState::Canceled->value;
-        $order->canceled_at = $this->clock->now()->getTimestamp();
-        $balance = $order->balanceFromEntries();
-        $order->balance = $balance;
+            // The balance reads the state: set it first, and both land in one
+            // write — never a canceled order still owing its total.
+            $order->state = OrderState::Canceled->value;
+            $order->canceled_at = $this->clock->now()->getTimestamp();
+            $balance = $order->balanceFromEntries();
+            $order->balance = $balance;
 
-        if (!$this->writeCancel($order, $balance)) {
-            // Another call canceled it, at its own time.
-            $order->canceled_at = $canceledAt;
-            $this->writeBalance($order, $balance);
+            if (!$this->writeCancel($order, $balance)) {
+                // Another call canceled it, at its own time.
+                $order->canceled_at = $canceledAt;
+                $this->writeBalance($order, $balance);
 
-            return false;
-        }
+                return false;
+            }
 
-        $this->balanceMoved($order, $before, $balance);
-        $this->events->dispatch(
-            new Canceled($order, $reason, $by, $order->canceled_at)
-        );
+            $this->balanceMoved($order, $before, $balance);
+            $this->hold(
+                new Canceled($order, $reason, $by, $order->canceled_at)
+            );
 
-        return true;
+            return true;
+        });
     }
 
     /**
@@ -521,9 +563,11 @@ class PaymentLedger
      */
     public function recompute(Order $order): void
     {
-        $order->forgetPaymentEntries();
-        $this->rebalance($order);
-        $this->settle($order, $this->derive($order));
+        $this->holding(function () use ($order): void {
+            $order->forgetPaymentEntries();
+            $this->rebalance($order);
+            $this->settle($order, $this->derive($order));
+        });
     }
 
     /**
@@ -539,13 +583,95 @@ class PaymentLedger
      */
     public function rebalance(Order $order): void
     {
-        $order->forgetPaymentEntries();
-        $before = $order->balance;
-        $balance = $order->balanceFromEntries();
+        $this->holding(function () use ($order): void {
+            $order->forgetPaymentEntries();
+            $before = $order->balance;
+            $balance = $order->balanceFromEntries();
 
-        $this->writeBalance($order, $balance);
-        $order->balance = $balance;
-        $this->balanceMoved($order, $before, $balance);
+            $this->writeBalance($order, $balance);
+            $order->balance = $balance;
+            $this->balanceMoved($order, $before, $balance);
+        });
+    }
+
+    /**
+     * Run a public call's writes, holding the events they dispatch, then send
+     * them in the order dispatched — also when a write threw, so money
+     * written never goes unannounced, and a listener never stops the writes.
+     * A call inside another sends with the outermost. Every event goes out
+     * though a listener throws; then the write's throwable leaves the call,
+     * else the first listener's. Inside a lock the sender still keeps them
+     * for its commit.
+     *
+     * @template T
+     * @param callable(): T $writes
+     * @return T
+     *
+     * @throws Throwable What a write or a listener threw.
+     */
+    private function holding(callable $writes): mixed
+    {
+        if ($this->held !== null) {
+            return $writes();
+        }
+
+        $this->held = [];
+
+        try {
+            $result = $writes();
+        } catch (Throwable $thrown) {
+            $this->send();
+
+            throw $thrown;
+        }
+
+        $error = $this->send();
+
+        if ($error !== null) {
+            throw $error;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Keep an event for the end of the call under way.
+     *
+     * @param OrderEvent $event
+     * @return void
+     */
+    private function hold(OrderEvent $event): void
+    {
+        if ($this->held === null) {
+            $this->events->dispatch($event);
+
+            return;
+        }
+
+        $this->held[] = $event;
+    }
+
+    /**
+     * Send the held events, every one though a listener throws, and stop
+     * holding.
+     *
+     * @return Throwable|null The first one a reaction or listener threw.
+     */
+    private function send(): ?Throwable
+    {
+        $held = $this->held ?? [];
+        $this->held = null;
+        $error = null;
+
+        foreach ($held as $event) {
+            try {
+                $this->events->dispatch($event);
+            } catch (Throwable $thrown) {
+                $error ??= $thrown;
+            }
+        }
+
+        return $error;
     }
 
     /**
@@ -567,9 +693,7 @@ class PaymentLedger
             return;
         }
 
-        $this->events->dispatch(
-            new BalanceChanged($order, (int) $before, $after)
-        );
+        $this->hold(new BalanceChanged($order, (int) $before, $after));
     }
 
     /**
@@ -589,7 +713,7 @@ class PaymentLedger
         };
 
         if ($event !== null) {
-            $this->events->dispatch($event);
+            $this->hold($event);
         }
     }
 
@@ -728,7 +852,7 @@ class PaymentLedger
         }
 
         if ($event !== null) {
-            $this->events->dispatch(new $event($order));
+            $this->hold(new $event($order));
         }
     }
 

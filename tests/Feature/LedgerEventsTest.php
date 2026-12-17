@@ -6,7 +6,8 @@ declare(strict_types=1);
  * sc-12908: what the ledger tells a shop about money and cancels.
  * MoneyReceived for every capture it writes, Credited for every credit, then
  * BalanceChanged when the balance moved, then the status event — in that
- * order within one call. A replay writes nothing and sends nothing. Placing
+ * order within one call, sent once the call's last write is done, so a
+ * listener that throws stops none of them. A replay writes nothing and sends nothing. Placing
  * sends Created, isReplacement() on re-placing, and no BalanceChanged. A
  * cancel returns whether this call canceled, writes canceled_at, and its
  * Canceled carries the reason, who and when.
@@ -16,9 +17,11 @@ declare(strict_types=1);
 
 use Oak\Dispatcher\Dispatcher;
 use Tests\Support\FakeBuyable;
+use Tests\Support\FakeCartRelease;
 use Tests\Support\InMemoryOrder;
 use Tests\Support\InMemoryPaymentLedger;
 use Tnt\Ecommerce\Admin\CancelOrderAction;
+use Tnt\Ecommerce\Cart\CartRelease;
 use Tnt\Ecommerce\Clock\FrozenClock;
 use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
@@ -26,6 +29,7 @@ use Tnt\Ecommerce\Events\Order\Created;
 use Tnt\Ecommerce\Events\Order\Credited;
 use Tnt\Ecommerce\Events\Order\MoneyReceived;
 use Tnt\Ecommerce\Events\Order\OrderEvent;
+use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\Movement;
@@ -105,6 +109,21 @@ function heardAt(array $heard, int $at, string $class): OrderEvent
     }
 
     return $event;
+}
+
+/**
+ * A listener, added after the one that hears, that throws on a $class.
+ *
+ * @param class-string<OrderEvent> $class
+ * @return Closure(OrderEvent): void
+ */
+function throwingOn(string $class): Closure
+{
+    return static function (OrderEvent $event) use ($class): void {
+        if ($event instanceof $class) {
+            throw new RuntimeException('listener');
+        }
+    };
 }
 
 it(
@@ -354,5 +373,138 @@ it(
         $changed = heardAt($heard, 2, BalanceChanged::class);
         expect($changed->getBefore())->toBe(2000);
         expect($changed->getAfter())->toBe(0);
+    }
+);
+
+it(
+    'writes the balance and status, and sends Paid, though a MoneyReceived listener throws',
+    function (): void {
+        $heard = [];
+        [$order, $ledger, $dispatcher] = ledgerHeard($heard);
+        $dispatcher->addListener(
+            OrderEvent::class,
+            throwingOn(MoneyReceived::class)
+        );
+
+        expect(
+            fn() => $ledger->receive($order, 10000, 'cash', 'till_1')
+        )->toThrow(RuntimeException::class, 'listener');
+
+        expect($ledger->balances[$order->id])->toBe(0);
+        expect($ledger->statuses[$order->id])->toBe(PaymentStatus::Paid->value);
+        // Every event went out, then the listener's throwable left the call.
+        expect(heardNames($heard))->toBe([
+            'MoneyReceived',
+            'BalanceChanged',
+            'Paid',
+        ]);
+    }
+);
+
+it(
+    'pays a checkout paid at once, with its reactions, though a MoneyReceived listener throws',
+    function (): void {
+        $dispatcher = bootEcommerce();
+        $heard = [];
+        $dispatcher->addListener(OrderEvent::class, function (
+            OrderEvent $event
+        ) use (&$heard): void {
+            $heard[] = $event;
+        });
+        $dispatcher->addListener(
+            OrderEvent::class,
+            throwingOn(MoneyReceived::class)
+        );
+
+        [$cart, , $payment, , $ledger] = makeCheckoutCart(
+            dispatcher: $dispatcher
+        );
+        $payment->outcome = new PaymentSettled(
+            new PaymentReport('tr_1', PaymentStatus::Paid, [
+                new Movement(EntryKind::Captured, 'cap_1', 2000),
+            ])
+        );
+        $order = new InMemoryOrder();
+        $order->created = time();
+        $order->updated = time();
+        $order->state = OrderState::Draft->value;
+        $cart->add(new FakeBuyable('1', 2000));
+
+        expect(fn() => $cart->place($order))->toThrow(
+            RuntimeException::class,
+            'listener'
+        );
+
+        expect($ledger->balances[$order->id])->toBe(0);
+        expect($ledger->statuses[$order->id])->toBe(PaymentStatus::Paid->value);
+        expect(heardNames($heard))->toBe([
+            'Created',
+            'MoneyReceived',
+            'BalanceChanged',
+            'Paid',
+        ]);
+
+        // Paid's reaction ran: it looked up the cart to release.
+        /** @var FakeCartRelease $release */
+        $release = Container::instance()->get(CartRelease::class);
+        expect($release->lookedUp)->toBe([(int) $order->id]);
+    }
+);
+
+it(
+    'cancels and sends Canceled though a BalanceChanged listener throws',
+    function (): void {
+        $heard = [];
+        [$order, $ledger, $dispatcher] = ledgerHeard($heard);
+        $dispatcher->addListener(
+            OrderEvent::class,
+            throwingOn(BalanceChanged::class)
+        );
+
+        expect(fn() => $ledger->cancel($order, 'Out of stock'))->toThrow(
+            RuntimeException::class,
+            'listener'
+        );
+
+        expect($ledger->states[$order->id])->toBe(OrderState::Canceled->value);
+        expect(heardNames($heard))->toBe(['BalanceChanged', 'Canceled']);
+        expect(heardAt($heard, 1, Canceled::class)->getReason())->toBe(
+            'Out of stock'
+        );
+    }
+);
+
+it(
+    'still sends MoneyReceived for a capture written before a later write threw',
+    function (): void {
+        $heard = [];
+        [$order, $ledger] = ledgerHeard($heard);
+        reportOn($ledger, $order, PaymentStatus::Paid, [
+            new Movement(EntryKind::Captured, 'cap_1', 10000),
+        ]);
+        $other = new InMemoryOrder();
+        $other->state = OrderState::Placed->value;
+        $other->total = 10000;
+        $other->balance = 10000;
+        $other->save();
+        $ledger->start(
+            $other,
+            'fake',
+            new PaymentRedirect('tr_2', 'https://pay.example/tr_2')
+        );
+        $heard = [];
+
+        // cap_1 is the first order's: the table's UNIQUE refuses it here.
+        expect(
+            fn() => reportOn($ledger, $other, PaymentStatus::Paid, [
+                new Movement(EntryKind::Captured, 'cap_2', 4000),
+                new Movement(EntryKind::Captured, 'cap_1', 6000),
+            ])
+        )->toThrow(LogicException::class);
+
+        expect(heardNames($heard))->toBe(['MoneyReceived']);
+        expect(
+            heardAt($heard, 0, MoneyReceived::class)->getEntry()->reference
+        )->toBe('cap_2');
     }
 );
