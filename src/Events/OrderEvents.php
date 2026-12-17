@@ -6,11 +6,13 @@ namespace Tnt\Ecommerce\Events;
 
 use Oak\Contracts\Container\ContainerInterface;
 use Oak\Contracts\Dispatcher\DispatcherInterface;
+use Exception;
 use Oak\Dispatcher\Facade\Dispatcher;
 use Throwable;
 use Tnt\Ecommerce\Cart\CartRelease;
 use Tnt\Ecommerce\Events\Order\OrderEvent;
 use Tnt\Ecommerce\Events\Order\Paid;
+use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Model\Order;
 
 /**
@@ -41,7 +43,7 @@ class OrderEvents
      *        Dispatcher facade when none is given.
      * @param ContainerInterface|null $app What the package's reactions
      *        resolve their services from. Without it the sender only
-     *        dispatches — what a ledger or a cart built by hand gets.
+     *        dispatches.
      */
     public function __construct(
         ?DispatcherInterface $dispatcher = null,
@@ -49,6 +51,35 @@ class OrderEvents
     ) {
         $this->dispatcher = $dispatcher;
         $this->app = $app;
+    }
+
+    /**
+     * The sender for a ledger or a cart built by hand: the app's own when
+     * the package is booted, so the reactions run and the events wait for
+     * the lock's commit as everywhere else; otherwise one that only
+     * dispatches, at once, to $dispatcher.
+     *
+     * @param DispatcherInterface|null $dispatcher Where the fallback sends;
+     *        oak's Dispatcher facade when none is given.
+     * @return self
+     */
+    public static function shared(?DispatcherInterface $dispatcher = null): self
+    {
+        try {
+            $app = Container::instance();
+        } catch (Exception) {
+            // No container behind the facades: the package is not booted.
+            return new self($dispatcher);
+        }
+
+        if (!$app->has(self::class)) {
+            return new self($dispatcher);
+        }
+
+        /** @var self $events */
+        $events = $app->get(self::class);
+
+        return $events;
     }
 
     /**

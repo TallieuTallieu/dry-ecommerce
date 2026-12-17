@@ -119,7 +119,7 @@ it('reads a token pointing at nothing as no cart', function (): void {
 });
 
 it('reads a soft-deleted cart as no cart', function (): void {
-    // The Paid listener's mark. The row is still there — provenance — but it
+    // The Paid reaction's mark. The row is still there — provenance — but it
     // is nobody's cart any more, and the next visit starts fresh.
     [$table, $cookie] = cookieCartShop();
 
@@ -162,7 +162,7 @@ it('refuses cookie values that are not tokens', function (mixed $value): void {
 
 it('clears hard and expires the cookie', function (): void {
     // clear() keeps its 1.x meaning: the explicit call deletes the row. The
-    // soft path — deleted-and-kept — belongs to the Paid listener alone.
+    // soft path — deleted-and-kept — belongs to the Paid reaction alone.
     [$table, $cookie] = cookieCartShop();
 
     $first = cookieCartRequest($table, $cookie);

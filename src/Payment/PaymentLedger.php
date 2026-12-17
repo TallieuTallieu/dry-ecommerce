@@ -48,15 +48,18 @@ class PaymentLedger
 
     /**
      * @param DispatcherInterface $dispatcher Where the events go when no
-     *                                        sender is given.
+     *                                        sender is given and the app has
+     *                                        none.
      * @param ClockInterface|null $clock What now is for an entry's `created`.
      * @param PaymentInterface|null $payment The shop's gateway, asked to
      *                                       withdraw an attempt
      *                                       {@see abandon()} ends.
      * @param OrderEvents|null $events The container's sender, with the
      *                                 package's reactions and the lock's
-     *                                 queue. By default one that only
-     *                                 dispatches, at once.
+     *                                 queue. By default the booted app's
+     *                                 (see {@see OrderEvents::shared()}),
+     *                                 else one that only dispatches, at
+     *                                 once, to $dispatcher.
      */
     public function __construct(
         DispatcherInterface $dispatcher,
@@ -64,7 +67,7 @@ class PaymentLedger
         ?PaymentInterface $payment = null,
         ?OrderEvents $events = null
     ) {
-        $this->events = $events ?? new OrderEvents($dispatcher);
+        $this->events = $events ?? OrderEvents::shared($dispatcher);
         $this->clock = $clock ?? new HeldClock();
         $this->payment = $payment;
     }

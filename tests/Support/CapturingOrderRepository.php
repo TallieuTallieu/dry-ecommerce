@@ -19,13 +19,24 @@ final class CapturingOrderRepository extends OrderRepository
     public array $statements = [];
 
     /**
+     * The class each locking read hydrates, in order.
+     *
+     * @var list<class-string<Order>>
+     */
+    public array $classes = [];
+
+    /**
      * What the locking read finds.
      */
     public ?Order $row = null;
 
-    protected function lockingRead(string $sql, int $id): ?Order
-    {
+    protected function lockingRead(
+        string $sql,
+        int $id,
+        string $class = Order::class
+    ): ?Order {
         $this->statements[] = [$sql, $id];
+        $this->classes[] = $class;
 
         return $this->row;
     }

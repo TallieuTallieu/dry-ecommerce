@@ -30,7 +30,8 @@ a parent class (`PaymentCameToNothing`, `OrderEvent`) hears it too.
 
 - A listener that throws after the commit cannot roll the change back. The
   remaining events still go out, then its throwable leaves `run()`.
-- A `PaymentLedger` or `Cart` built by hand with `new` dispatches at once,
-  without the reactions: only the container's sender has them.
+- A `PaymentLedger` or `Cart` built by hand with `new` takes the booted
+  app's sender; only where no app booted the package does it dispatch at
+  once, without the reactions.
 - A transaction a project opens itself does not hold the events back; only
   `OrderLock` does.

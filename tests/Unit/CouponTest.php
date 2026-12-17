@@ -280,7 +280,7 @@ it('reads a coupon that cannot say why as unknown', function (): void {
 
 it('honours on an order what the order was quoted', function (): void {
     // Whatever happened to the coupon since placement — spent, expired —
-    // the order took this much off, and the Paid listener must reach
+    // the order took this much off, and the Paid reaction must reach
     // redeem() to account for it.
     $coupon = InMemoryCoupon::fixed(5000)->keptIn(new CouponStore());
     $coupon->balance = 0;

@@ -610,23 +610,12 @@ Which figures each row reads matters once an order is
 | `refunded`/`partial` | paid and returned only                    | a credit is never a refund, however large                       |
 | never                | the stored balance                        | a total raised after payment leaves the order `paid`, and owing |
 
-The ledger dispatches the matching event **only when the derived status
-changes**:
-
-| Status               | Event                      |
-| -------------------- | -------------------------- |
-| `paid`               | `Paid`, not once canceled  |
-| `failed`             | `PaymentFailed`            |
-| `canceled`           | `PaymentCanceled`          |
-| `expired`            | `PaymentExpired`           |
-| `refunded`           | `PaymentRefunded`          |
-| `partially_refunded` | `PaymentPartiallyRefunded` |
-| `pending`            | nothing                    |
-
-`PaymentFailed`, `PaymentCanceled` and `PaymentExpired` extend
-`PaymentCameToNothing`: listen to it for all three. When an event goes out —
-at once, or after an [`OrderLock`](orders.md#locking-an-order)'s commit — is
-in [Events](events.md).
+The ledger dispatches the matching event — `Paid` for `paid`,
+`PaymentFailed` for `failed` and so on, nothing for `pending` — **only when
+the derived status changes**. The events, their parent
+`PaymentCameToNothing`, and when they go out — at once, or after an
+[`OrderLock`](orders.md#locking-an-order)'s commit — are in
+[Events](events.md#the-order-events).
 
 Several things follow from the rule, and none of them needs a transition
 guard:

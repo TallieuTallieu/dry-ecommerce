@@ -42,15 +42,18 @@ class OrderRepository extends Repository
      * docs/orders.md#locking-an-order.
      *
      * @param int $id
+     * @param class-string<Order> $class What to read the row as: a
+     *        project's subclass keeps its own class under the lock.
      * @return Order|null
      */
-    public function lock(int $id): ?Order
+    public function lock(int $id, string $class = Order::class): ?Order
     {
         return $this->lockingRead(
             'SELECT * FROM `' .
-                Order::get_full_table_name() .
+                $class::get_full_table_name() .
                 '` WHERE `id` = ? FOR UPDATE',
-            $id
+            $id,
+            $class
         );
     }
 
@@ -60,11 +63,15 @@ class OrderRepository extends Repository
      *
      * @param string $sql
      * @param int $id
+     * @param class-string<Order> $class
      * @return Order|null
      */
-    protected function lockingRead(string $sql, int $id): ?Order
-    {
-        foreach (Order::query($sql, $id) as $order) {
+    protected function lockingRead(
+        string $sql,
+        int $id,
+        string $class = Order::class
+    ): ?Order {
+        foreach ($class::query($sql, $id) as $order) {
             return $order instanceof Order ? $order : null;
         }
 

@@ -315,8 +315,100 @@ it(
         expect($lock->orders[12]->getPaymentStatus())->toBe(
             PaymentStatus::Paid
         );
+        // The order found is a subclass; the locked copy is read as one.
+        expect($lock->classes)->toBe([InMemoryOrder::class]);
     }
 );
+
+it(
+    'gives a ledger built by hand the booted sender, reactions and queue',
+    function (): void {
+        $dispatcher = bootEcommerce();
+        $lock = new RecordingOrderLock(orderEvents());
+        // As a project builds one, with no sender of its own.
+        $ledger = new InMemoryPaymentLedger($dispatcher);
+        $coupon = new FakeCoupon(500);
+
+        $order = new InMemoryOrder();
+        $order->id = 12;
+        $order->state = OrderState::Placed->value;
+        $order->total = 10000;
+        $order->discount = Tests\Support\FakeDiscountCode::withCoupon($coupon);
+        $lock->orders[12] = $order;
+        $ledger->start(
+            $order,
+            'fake',
+            new PaymentRedirect('tr_1', 'https://pay.example/tr_1')
+        );
+
+        $dispatcher->addListener(Paid::class, function () use (
+            $lock,
+            $coupon
+        ): void {
+            $lock->note('heard Paid, redeemed ' . $coupon->redeemCount);
+        });
+
+        $lock->run(12, function (Order $order) use (
+            $lock,
+            $ledger,
+            $coupon
+        ): void {
+            reportPaid($ledger, $order);
+            $lock->note('reported, redeemed ' . $coupon->redeemCount);
+        });
+
+        expect($lock->calls)->toBe([
+            'isolate',
+            'begin',
+            'lock 12',
+            'reported, redeemed 0',
+            'commit',
+            'heard Paid, redeemed 1',
+        ]);
+    }
+);
+
+it('drops the events of a lock whose rollback throws', function (): void {
+    $dispatcher = new Dispatcher();
+    $events = new OrderEvents($dispatcher);
+    $heard = 0;
+    $dispatcher->addListener(Paid::class, function () use (&$heard): void {
+        $heard++;
+    });
+
+    $lock = new class ($events) extends OrderLock {
+        protected function lock(int $id, string $class = Order::class): Order
+        {
+            return new InMemoryOrder();
+        }
+
+        protected function isolate(): void {}
+
+        protected function begin(): void {}
+
+        protected function commit(): void {}
+
+        protected function rollback(): void
+        {
+            throw new RuntimeException('connection lost');
+        }
+    };
+    $order = new InMemoryOrder();
+
+    expect(
+        fn() => $lock->run(12, function () use ($events, $order): never {
+            $events->dispatch(new Paid($order));
+
+            throw new RuntimeException('refused');
+        })
+    )->toThrow(RuntimeException::class, 'connection lost');
+    expect($heard)->toBe(0);
+
+    // Nothing is kept after it: the next event goes out at once.
+    $events->dispatch(new Paid($order));
+
+    expect($heard)->toBe(1);
+});
 
 it('runs the package reactions before any listener', function (): void {
     $dispatcher = bootEcommerce();

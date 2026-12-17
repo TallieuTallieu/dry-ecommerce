@@ -138,7 +138,8 @@ $lock->run($order, function (Order $order) use ($ledger): void {
   committed so every read inside `$fn` sees what the request it waited for
   committed, not a snapshot from before the wait.
 - **A fresh copy.** `$fn` gets the order read under the lock, not the one you
-  passed in; change that one. An id works too. No such row throws
+  passed in, and of its class: a project's subclass of `Order` stays one;
+  change that copy. An id works too, read as `Order`. No such row throws
   `Tnt\Ecommerce\UnknownOrder`.
 - **All or nothing.** Anything `$fn` throws rolls the transaction back and is
   rethrown. What `$fn` returns, `run()` returns.
@@ -154,7 +155,8 @@ $lock->run($order, function (Order $order) use ($ledger): void {
 - **Never inside your own transaction.** MySQL refuses to change the
   isolation level inside one, so `run()` throws before it starts a
   transaction (else dry's `START TRANSACTION` would commit yours). There, lock the row yourself with
-  `OrderRepository::create()->lock($id)`: it sends `SELECT … FOR UPDATE` and
+  `OrderRepository::create()->lock($id)`, or `lock($id, YourOrder::class)`
+  for a subclass: it sends `SELECT … FOR UPDATE` and
   starts nothing, so the lock lasts until your transaction ends — outside a
   transaction it ends with the statement. It answers `null` when there is no
   row.
@@ -797,18 +799,13 @@ $now->paidRevenue; // cents per bucket of the period, for a chart
 
 ## Events
 
-| Event                                                                                               | When                                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Created`                                                                                           | The order was **placed** — frozen from the cart, lines written, before `pay()`. Never fired for a draft, and fired **again** on [re-placement](#re-placement). |
-| `Paid`                                                                                              | The derived status became `paid`. Redeems the coupon, [soft-deletes the cart](payment.md#paid-releases-the-cart). Never for a canceled order.                  |
-| `PaymentFailed`, `PaymentCanceled`, `PaymentExpired`, `PaymentRefunded`, `PaymentPartiallyRefunded` | The derived status became that word. Dispatched by `PaymentLedger`, once per change. The first three extend `PaymentCameToNothing`.                            |
-| `Canceled`                                                                                          | The shop [canceled](#canceling-an-order) the order. Dispatched by `PaymentLedger::cancel()`, once.                                                             |
+The order events, when each goes out and what a listener's throw does:
+[Events](events.md).
 
 `Created` fires before payment, so a listener on it must not assume the order
 was paid for — send the confirmation mail from `Paid`. And because a
 re-placed order announces itself again, a `Created` listener must be
-idempotent per order id. When each one goes out, and what a listener's throw
-does: [Events](events.md).
+idempotent per order id.
 
 ## Testing checkout without a database
 

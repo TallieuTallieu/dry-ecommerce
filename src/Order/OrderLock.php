@@ -56,7 +56,8 @@ class OrderLock
      * {@see OrderRepository::lock()} there instead.
      *
      * @template T
-     * @param Order|int $order The order or its id; a fresh copy is read.
+     * @param Order|int $order The order or its id; a fresh copy is read, of
+     *                         the order's own class.
      * @param callable(Order): T $fn
      * @return T What $fn returned.
      *
@@ -82,8 +83,9 @@ class OrderLock
             }
         } catch (Throwable $error) {
             if ($outermost) {
-                $this->rollback();
+                // First, so a rollback that throws still drops them.
                 $this->events?->drop();
+                $this->rollback();
             }
 
             throw $error;
@@ -107,9 +109,14 @@ class OrderLock
      */
     private function locked(Order|int $order): Order
     {
-        $id = $order instanceof Order ? (int) $order->id : $order;
+        if ($order instanceof Order) {
+            $id = (int) $order->id;
 
-        return $this->lock($id) ?? throw UnknownOrder::id($id);
+            return $this->lock($id, $order::class) ??
+                throw UnknownOrder::id($id);
+        }
+
+        return $this->lock($order) ?? throw UnknownOrder::id($order);
     }
 
     /**
@@ -117,11 +124,12 @@ class OrderLock
      * {@see \Tnt\Ecommerce\Payment\PaymentLedger::writeBalance()}.
      *
      * @param int $id
+     * @param class-string<Order> $class What to read the row as.
      * @return Order|null
      */
-    protected function lock(int $id): ?Order
+    protected function lock(int $id, string $class = Order::class): ?Order
     {
-        return OrderRepository::create()->lock($id);
+        return OrderRepository::create()->lock($id, $class);
     }
 
     /**

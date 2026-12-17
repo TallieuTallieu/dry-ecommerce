@@ -109,8 +109,10 @@ class Cart implements CartInterface, TotalingInterface
      *                                                {@see RandomOrderReference}.
      * @param ClockInterface|null $clock What now is for `created` and
      *                                   `updated`.
-     * @param OrderEvents|null $events Sends {@see Created}. By default one
-     *                                 that only dispatches, at once,
+     * @param OrderEvents|null $events Sends {@see Created}. By default the
+     *                                 booted app's (see
+     *                                 {@see OrderEvents::shared()}), else
+     *                                 one that only dispatches, at once,
      *                                 through oak's Dispatcher facade.
      */
     public function __construct(
@@ -134,7 +136,7 @@ class Cart implements CartInterface, TotalingInterface
         $this->tax = $tax ?? new TaxPolicy();
         $this->references = $references ?? new RandomOrderReference();
         $this->clock = $clock ?? new HeldClock();
-        $this->events = $events ?? new OrderEvents();
+        $this->events = $events ?? OrderEvents::shared();
     }
 
     /**

@@ -70,10 +70,12 @@ inside the lock, so its events go out after its commit.
 
 All of this goes through one sender, `Tnt\Ecommerce\Events\OrderEvents`, a
 container singleton the lock, the ledger, the cart and the webhook take from
-the container. A `PaymentLedger` or `Cart` built by hand with `new` gets a
-sender of its own that dispatches at once, without the package's reactions
-below. Take them from the container, with `get()` or `getWith()`, or pass the
-container's sender as `events:`.
+the container. A `PaymentLedger` or `Cart` built by hand with `new` and no
+`events:` takes the same one from the booted app (`OrderEvents::shared()`), so
+it keeps the package's reactions below and waits for the lock like the rest;
+the ledger's `$dispatcher` is then not used. Only where no app has booted the
+package does it get a sender of its own that dispatches at once, to that
+dispatcher, without the reactions.
 
 ## In what order
 
