@@ -65,3 +65,37 @@ it('reports nothing to do on a second run', function (): void {
 
     expect(implode(' ', $output->lines))->toContain('Gave 0 orders a uuid.');
 });
+
+it('reads the order ids off rows keyed as dry keys them', function (): void {
+    $app = new WebContainer();
+    $app->instance(Oak\Contracts\Container\ContainerInterface::class, $app);
+
+    $command = new class ($app) extends
+        Tnt\Ecommerce\Console\FillOrderUuidsCommand
+    {
+        public string $sql = '';
+
+        /**
+         * @return array<int, int>
+         */
+        public function ids(): array
+        {
+            return $this->orderIdsWithoutUuid();
+        }
+
+        protected function select(
+            string $sql,
+            int|string ...$parameters
+        ): iterable {
+            $this->sql = $sql;
+
+            // A result set keys its columns `table.column`.
+            return [['ecommerce_order.id' => 5], ['ecommerce_order.id' => 9]];
+        }
+    };
+
+    expect($command->ids())->toBe([5, 9]);
+    expect($command->sql)->toBe(
+        'SELECT `id` FROM `ecommerce_order` WHERE `uuid` IS NULL'
+    );
+});

@@ -62,18 +62,36 @@ class FillOrderUuidsCommand extends Command
         $ids = [];
 
         foreach (
-            Connection::get()->select_query(
+            $this->select(
                 'SELECT `id` FROM `ecommerce_order` WHERE `uuid` IS NULL'
             )
             as $row
         ) {
-            /** @var array<string, mixed> $row */
-            if (is_numeric($row['id'] ?? null)) {
-                $ids[] = (int) $row['id'];
+            // By position: a result set keys its columns `table.column`.
+            $id = array_values($row)[0] ?? null;
+
+            if (is_numeric($id)) {
+                $ids[] = (int) $id;
             }
         }
 
         return $ids;
+    }
+
+    /**
+     * Run a select. A test seam like
+     * {@see \Tnt\Ecommerce\Admin\PaymentPositionFilter::select()}.
+     *
+     * @param string $sql
+     * @param int|string ...$parameters
+     * @return iterable<array<array-key, mixed>>
+     */
+    protected function select(string $sql, int|string ...$parameters): iterable
+    {
+        /** @var iterable<array<array-key, mixed>> $rows dry types its rows as models */
+        $rows = Connection::get()->select_query($sql, ...$parameters);
+
+        return $rows;
     }
 
     /**
