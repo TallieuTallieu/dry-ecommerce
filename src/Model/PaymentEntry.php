@@ -96,7 +96,7 @@ class PaymentEntry extends Model
 
     /**
      * The voucher's coupon id on an entry under the `voucher` provider — a
-     * take, or its give-back — else null.
+     * take, its give-back, or its credit back onto the voucher — else null.
      *
      * @return int|null
      */

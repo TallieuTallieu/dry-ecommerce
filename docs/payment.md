@@ -65,7 +65,8 @@ whatever it needs.
 | `PaymentRefused(?$paymentId)`               | The provider would not create the payment.               | With an id: `attempt_started` plus `status_reported: failed`. Without one: no entry (there is no attempt to file it under), and the column reads `failed` on its own. No redirect either way. |
 
 A refused order ends up `failed`, dispatches `PaymentFailed` and stays
-[re-placeable](orders.md#re-placement), with the basket still standing. One
+[re-placeable](orders.md#re-placement), with the basket still standing; what a
+[voucher](#vouchers) paid toward it goes back, with an id or without. One
 exception: if an earlier attempt already captured money, the money decides the
 status, exactly as it does everywhere else.
 
@@ -425,6 +426,9 @@ $ledger->credit($order, 10000, 'coupon', $code); // balance 0
   comes next.
 - **Every write keeps the rule.** `recompute()` and `rebalance()` both write
   `0 − net` for a canceled order, so a later report or credit lands on it.
+- **A voucher.** Nobody paid for the order: the cancel gives its takes back
+  itself. Somebody did: put a take back on its voucher with
+  [`creditVoucher()`](#a-canceled-order-with-a-voucher).
 - **Lists.** Every position other than Canceled leaves canceled orders out.
   `toGiveBack()` reads the balance alone, so it lists the canceled orders
   still holding money; `withPaymentPosition(Canceled)` narrows to them. See
@@ -481,10 +485,11 @@ $outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettle
   meanwhile, that lands as paid and `restart()` throws `AlreadyPaid`. Its
   events go out before `pay()` is called: a listener that throws on them
   stops `restart()` there.
-- **A voucher's take goes back, and is not taken again.** Abandoning the
-  live attempt gives back what a [voucher](#vouchers) paid toward it, and
-  `pay()` then charges the whole outstanding. The voucher pays again only
-  through the basket, by re-placing.
+- **A voucher's take goes back, and is not taken again.** What a
+  [voucher](#vouchers) paid toward the last attempt went back when it came
+  to nothing, or goes back as the live attempt is abandoned, and `pay()`
+  then charges the whole outstanding. A customer who wants the voucher used
+  goes back through the basket: re-placing takes from it anew.
 - **Then as a placement.** `payment_id` is cleared and the status derived
   without a current attempt, `pay()` is called and its outcome recorded
   through `start()`. A refused attempt reads `failed` and dispatches
@@ -598,7 +603,8 @@ and `OrderLock::run()` throws inside one. Your transaction holds the
 voucher's row until it commits, so a second order paying with the same
 voucher waits for the first. The `coupon` column, indexed with `id`, lets a
 shop check a voucher against its entries: its `value`, less its takes, plus
-its give-backs, is its `balance`.
+its give-backs and its [credits](#a-canceled-order-with-a-voucher), is its
+`balance`.
 
 | The voucher covers          | Placing                                                                                                                                                                         |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -614,13 +620,23 @@ that wrote it puts the money back on the voucher, so the table's UNIQUE
 (`provider`, `kind`, `reference`) gives a take back once, however many
 requests try. `giveBackVouchers($order, $paymentId)` gives back the takes
 paired with that attempt: those booked after the attempt before it started.
-Without a payment id, those after the last attempt started. A take goes
-back:
+Without a payment id, those after the last attempt started. On an order
+nobody has paid for, a take goes back by itself, in the same call that
+ends its payment, so the order owes its whole total again:
 
 - when `pay()` throws, before the exception leaves `place()`;
-- when [abandoning](#abandoning-an-attempt) ends the payment it was taken
-  for without money: abandoned, or withdrawn by the gateway. Paid meanwhile,
-  the take stands.
+- when the gateway refuses, with a payment id or without one (`start()`);
+- when the attempt it was taken for comes to nothing: a report says
+  `failed`, `expired` or `canceled` (`apply()`, a webhook's included);
+- when [abandoning](#abandoning-an-attempt) ends that attempt without
+  money: abandoned, or withdrawn by the gateway;
+- when the shop [cancels](#a-canceled-order) the order: only the call that
+  canceled it gives back, every take that stands.
+
+An order somebody paid for keeps its take: paid meanwhile, by the gateway or
+[outside it](#money-outside-the-gateway), the voucher paid its part. A take
+that paid the order whole belongs to no attempt: a top-up that comes to
+nothing leaves it standing.
 
 **Re-placing.** While its payment is under way, a voucher's take does not
 stop a [re-placement](orders.md#re-placement): `isRePlaceable()` leaves it
@@ -640,10 +656,45 @@ stays `paid` once its total is raised, through a credit, a recompute or a
 reports nothing, so the gateway's attempt decides until its money arrives.
 Given back, the take no longer counts, its report with it.
 
-**Paying again.** [`restart()`](#paying-again) abandons the payment under
-way too, and so gives the take back, but does not take again: its `pay()`
-charges the whole outstanding. The voucher pays again only through the
-basket, by re-placing.
+**Paying again.** [`restart()`](#paying-again) finds the take given back
+already, or abandons the payment under way and so gives it back, but does
+not take again: its `pay()` charges the whole outstanding. The voucher pays
+again only through the basket, by re-placing.
+
+### A canceled order with a voucher
+
+A canceled order nobody paid for gets its voucher back from `cancel()`
+itself (above). One somebody paid for keeps its takes: the money is to give
+back like any other. To put a take back on the same voucher, credit it:
+
+```php
+$ledger->cancel($order);
+$take = $order->getFirstCapture(); // a voucher's take: isVoucherTake()
+$ledger->creditVoucher($order, $take->reference); // true; the voucher has it back
+```
+
+`creditVoucher(Order $order, string $reference): bool` writes one
+`credited` entry under the provider `voucher`, with the take's reference,
+amount and coupon, then puts the money back on the voucher and recomputes.
+It lowers net and the balance like any [credit](#credits), dispatches
+`Credited`, and leaves the status `paid`.
+
+- **Canceled orders only.** Any other throws `Tnt\Ecommerce\NotCreditable`.
+- **The whole take.** It credits what the take paid, all of it. A take given
+  back already, or a reference no take of the order carries, throws. Part
+  of it, or a new code, is a [`credit()`](#credits) of your own.
+- **No more than was kept.** It throws when the order's net is below the
+  take: money already refunded or credited would go back twice.
+- **Once.** The entry is written first, unique on (`voucher`, `credited`,
+  the take's reference), and only the call that wrote it puts the money
+  back; crediting again answers `false`. A take credited back is never
+  given back as well.
+- **A row of its own.** Filed under a payment id of its own (`voucher_…`),
+  so the [Ledger](admin.md#the-ledger) shows a **Credited** row beside the
+  take's.
+
+Run it, as the cancel, inside [`OrderLock::run()`](orders.md#locking-an-order):
+two takes credited at once could each pass the net test alone.
 
 ## Money outside the gateway
 

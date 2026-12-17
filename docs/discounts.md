@@ -486,6 +486,17 @@ provider `voucher`. See [Payment](payment.md#vouchers):
   `$order->getOutstanding()`, not the total. The order reads `pending` until
   the gateway's money arrives.
 
+**It gets its money back** when nobody pays for the order: the payment
+fails, expires or is canceled, the gateway refuses it, the shop abandons it,
+or the shop cancels the order. The ledger does it in the same call, once,
+and the order owes its whole total again. Paying it again with
+[`restart()`](payment.md#paying-again) does not take the voucher again: the
+gateway charges the whole outstanding, and a customer who wants the voucher
+used goes back through the basket. A paid order the shop cancels keeps the
+voucher's money until staff put it back on the same voucher with
+[`creditVoucher()`](payment.md#a-canceled-order-with-a-voucher), or credit
+it otherwise. See [Payment](payment.md#vouchers).
+
 A test order is no exception: the package does not stop a voucher on one.
 A shop that wants to refuses the code in its own checkout.
 
