@@ -26,7 +26,7 @@ One line per [order event](events.md#the-order-events), written as
 | Kind                         | Event                      | Keeps                                         |
 | ---------------------------- | -------------------------- | --------------------------------------------- |
 | `placed`                     | `Created`                  | `amount`: the order's total                   |
-| `replaced`                   | `Created`, `isRePlaced()`  | `amount`: the order's total                   |
+| `re_placed`                  | `Created`, `isRePlaced()`  | `amount`: the order's total                   |
 | `money_received`             | `MoneyReceived`            | `amount` and `entry`: the capture             |
 | `credited`                   | `Credited`                 | `amount` and `entry`: the credit              |
 | `balance_changed`            | `BalanceChanged`           | `amount`: the balance after; `data`: `before` |
@@ -51,7 +51,8 @@ before it. So a line is there before any listener hears the event.
 foreign key, a resolver that throws — is reported to oak's
 `Oak\Contracts\Logger\LoggerInterface` when the container has one, else to
 PHP's `error_log()`, and the change carries on: the log never takes an
-order change down. MySQL undoes a failed statement alone, so the lock's
+order change down. The logger is built only to report, so one that cannot
+be built falls back to `error_log()` too. MySQL undoes a failed statement alone, so the lock's
 transaction still commits.
 
 ## Who
@@ -68,7 +69,8 @@ OrderLog::actor(static fn(): ?string => $staff->current()?->name);
 ```
 
 `OrderLog::actor(null)` unsets it. Without one, `by` is empty: the
-customer, a webhook, the site.
+customer, a webhook, the site. `by` holds 255 characters; a longer one is
+cut to fit.
 
 ## A shop's own lines
 

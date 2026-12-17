@@ -25,7 +25,7 @@ use Tnt\Ecommerce\Events\Order\PaymentRefunded;
 enum OrderLogKind: string
 {
     case Placed = 'placed';
-    case RePlaced = 'replaced';
+    case RePlaced = 're_placed';
     case MoneyReceived = 'money_received';
     case Credited = 'credited';
     case BalanceChanged = 'balance_changed';

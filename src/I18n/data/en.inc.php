@@ -108,7 +108,7 @@ return [
     // The order log: a package line by OrderLogKind, %s an amount; then
     // its screen's title and column headers.
     'ecommerce_order_log_placed' => 'Placed, total %s',
-    'ecommerce_order_log_replaced' => 'Placed again, total %s',
+    'ecommerce_order_log_re_placed' => 'Placed again, total %s',
     'ecommerce_order_log_money_received' => 'Received %s',
     'ecommerce_order_log_credited' => 'Credited %s',
     'ecommerce_order_log_balance_changed' => 'Balance %s → %s',

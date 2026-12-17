@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use Throwable;
-use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\OrderLogEntry;
 use Tnt\Ecommerce\Order\OrderLog;
 
@@ -34,21 +33,6 @@ final class InMemoryOrderLog extends OrderLog
      * @var (\Closure(OrderLogEntry): void)|null
      */
     public ?\Closure $onWrite = null;
-
-    /**
-     * @param Order $order
-     * @return list<OrderLogEntry>
-     */
-    public function of(Order $order): array
-    {
-        return array_values(
-            array_filter(
-                $this->written,
-                static fn(OrderLogEntry $line): bool => $line->order?->id ===
-                    $order->id
-            )
-        );
-    }
 
     /**
      * @param OrderLogEntry $line

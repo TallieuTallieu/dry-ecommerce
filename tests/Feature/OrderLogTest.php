@@ -15,6 +15,7 @@ use dry\admin\component\StringView;
 use dry\http\Response;
 use Oak\Config\Repository;
 use Oak\Contracts\Config\RepositoryInterface;
+use Oak\Contracts\Dispatcher\DispatcherInterface;
 use Oak\Contracts\Logger\LoggerInterface;
 use Oak\Dispatcher\Dispatcher;
 use Tests\Support\FakeCartRelease;
@@ -183,6 +184,28 @@ it('writes a line for every order event of the package', function (
     'canceled' => [fn() => new Canceled(loggedOrder()), OrderLogKind::Canceled],
 ]);
 
+it('stores the package\'s kinds as these words', function (): void {
+    expect(
+        array_map(
+            static fn(OrderLogKind $kind): string => $kind->value,
+            OrderLogKind::cases()
+        )
+    )->toBe([
+        'placed',
+        're_placed',
+        'money_received',
+        'credited',
+        'balance_changed',
+        'paid',
+        'payment_failed',
+        'payment_canceled',
+        'payment_expired',
+        'payment_refunded',
+        'payment_partially_refunded',
+        'canceled',
+    ]);
+});
+
 it('keeps the facts of a line, and words them when read', function (
     OrderEvent $event,
     string $words
@@ -273,6 +296,19 @@ it('asks the actor who did what the event does not say', function (): void {
 
     expect($log->written[0]->by)->toBe('Jan (admin)');
     expect($log->written[1]->by)->toBe('Jan (admin)');
+});
+
+it('cuts who to the 255 characters its column holds', function (): void {
+    $log = new InMemoryOrderLog(true);
+    OrderLog::actor(static fn(): string => str_repeat('é', 300));
+
+    $log->record(new Paid(loggedOrder()));
+    $log->record(new Canceled(loggedOrder(), 'Late', str_repeat('ö', 300)));
+    $log->write(loggedOrder(), 'mail', 'Sent', str_repeat('ü', 300));
+
+    expect($log->written[0]->by)->toBe(str_repeat('é', 255));
+    expect($log->written[1]->by)->toBe(str_repeat('ö', 255));
+    expect($log->written[2]->by)->toBe(str_repeat('ü', 255));
 });
 
 it('leaves who empty without an actor', function (): void {
@@ -526,6 +562,51 @@ function packageLinesOn(array $ecommerce): bool
         'enabled'
     ))->getValue($log);
 }
+
+it(
+    'sends an order event when oak\'s logger cannot be built, and falls back to PHP\'s',
+    function (): void {
+        $app = new WebContainer();
+        $app->instance(
+            RepositoryInterface::class,
+            new Repository(['ecommerce' => ['order_log' => true]])
+        );
+        $app->singleton(DispatcherInterface::class, Dispatcher::class);
+        $app->set(LoggerInterface::class, static function (): never {
+            throw new RuntimeException('no log file');
+        });
+        (new EcommerceServiceProvider())->register($app);
+
+        $heard = [];
+        $app->get(DispatcherInterface::class)->addListener(
+            OrderEvent::class,
+            static function (OrderEvent $event) use (&$heard): void {
+                $heard[] = $event::class;
+            }
+        );
+        // The line fails before its write: no database here.
+        OrderLog::actor(static function (): never {
+            throw new RuntimeException('no session');
+        });
+
+        $file = (string) tempnam(sys_get_temp_dir(), 'order-log');
+        $previous = ini_set('error_log', $file);
+
+        try {
+            $app->get(OrderEvents::class)->dispatch(
+                new PaymentExpired(loggedOrder())
+            );
+        } finally {
+            ini_set('error_log', (string) $previous);
+        }
+
+        expect($heard)->toBe([PaymentExpired::class]);
+        expect((string) file_get_contents($file))->toContain(
+            "Order log: could not write 'payment_expired' for order 12: no session"
+        );
+        unlink($file);
+    }
+);
 
 it(
     'binds a log that writes the package\'s lines only when told',

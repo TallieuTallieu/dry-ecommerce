@@ -54,8 +54,11 @@ $dispatcher->addListener(Paid::class, function (Paid $event): void {
 $dispatcher->addListener(PaymentCameToNothing::class, $offerTheCartAgain);
 
 // Every order event.
-$dispatcher->addListener(OrderEvent::class, $writeToTheOrderLog);
+$dispatcher->addListener(OrderEvent::class, $auditEveryEvent);
 ```
+
+An order's history needs no listener: the [order log](order-log.md) keeps a
+line per order event, in the change's own transaction.
 
 The package dispatches the event object itself (oak 4.2), so a listener on a
 parent class or an interface hears it too. `PaymentCameToNothing` is the

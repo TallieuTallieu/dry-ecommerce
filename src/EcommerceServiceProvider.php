@@ -283,13 +283,19 @@ class EcommerceServiceProvider extends ServiceProvider
         $app->singleton(OrderLock::class, OrderLock::class);
 
         // The order log. The table is always there; the package writes its
-        // own lines only once `ecommerce.order_log` is true. See
+        // own lines only once `ecommerce.order_log` is true. Its logger is
+        // built only to report a failure: every order event resolves the
+        // log, and a logger that cannot be built must not stop one. See
         // docs/order-log.md.
         $app->singleton(
             OrderLog::class,
             static fn(): OrderLog => new OrderLog(
                 $config->get('ecommerce.order_log') === true,
-                $app->has(LoggerInterface::class) ? self::logger($app) : null
+                static fn(): ?LoggerInterface => $app->has(
+                    LoggerInterface::class
+                )
+                    ? self::logger($app)
+                    : null
             )
         );
 

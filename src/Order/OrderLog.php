@@ -39,12 +39,13 @@ class OrderLog
     /**
      * @param bool $enabled Whether the package writes its own lines:
      *                      `ecommerce.order_log`.
-     * @param LoggerInterface|null $logger Where a line that cannot be
-     *        written is reported; PHP's error log without one.
+     * @param LoggerInterface|(Closure(): ?LoggerInterface)|null $logger
+     *        Where a line that cannot be written is reported, or what
+     *        builds it then; PHP's error log without one.
      */
     public function __construct(
         private readonly bool $enabled = false,
-        private readonly ?LoggerInterface $logger = null
+        private readonly LoggerInterface|Closure|null $logger = null
     ) {}
 
     /**
@@ -102,7 +103,7 @@ class OrderLog
                 $by = $event->getBy();
             }
 
-            $line->by = $by ?? self::who();
+            $line->by = self::by($by);
             $this->save($line);
         } catch (Throwable $error) {
             $this->report($error, $order, $kind->value);
@@ -140,7 +141,7 @@ class OrderLog
             $line = self::line($order, $kind);
             $line->text = $text;
             $line->reason = $reason;
-            $line->by = $by ?? self::who();
+            $line->by = self::by($by);
             $this->save($line);
         } catch (Throwable $error) {
             $this->report($error, $order, $kind);
@@ -204,11 +205,17 @@ class OrderLog
     }
 
     /**
+     * Who: $by, else the actor; cut to the 255 characters `by` holds, as
+     * strict MySQL refuses a longer one with the line.
+     *
+     * @param string|null $by
      * @return string|null
      */
-    private static function who(): ?string
+    private static function by(?string $by): ?string
     {
-        return self::$actor === null ? null : (self::$actor)();
+        $by ??= self::$actor === null ? null : (self::$actor)();
+
+        return $by === null ? null : mb_substr($by, 0, 255);
     }
 
     /**
@@ -227,13 +234,18 @@ class OrderLog
         );
 
         try {
-            if ($this->logger !== null) {
-                $this->logger->log($message);
+            $logger =
+                $this->logger instanceof Closure
+                    ? ($this->logger)()
+                    : $this->logger;
+
+            if ($logger !== null) {
+                $logger->log($message);
 
                 return;
             }
         } catch (Throwable) {
-            // A logger that fails falls back to PHP's.
+            // A logger that fails, or cannot be built, falls back to PHP's.
         }
 
         error_log($message);
