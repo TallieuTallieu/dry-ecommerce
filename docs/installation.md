@@ -147,7 +147,7 @@ provider binds its `FrozenClock` in the container instead.
 
 ## Migrations
 
-The provider registers a migrator named `ecommerce` with thirty-three
+The provider registers a migrator named `ecommerce` with thirty-seven
 revisions: fourteen create the tables below, and the others alter existing
 tables (the frozen `fulfillment_attributes` column on
 `ecommerce_order`, the per-line `options` columns on both line tables, the
@@ -171,7 +171,7 @@ ledger, the order's [`uuid`](orders.md#the-uuid), added empty — run `ecommerce
 the uppercase, [unique discount codes](discounts.md#codes), the order's
 `fulfillment_reduction`, and its [`balance`](payment.md#the-balance), filled
 from the ledger; run `ecommerce:fill-order-balances` before migrating where it
-still holds `NULL`). One of the fourteen creates `ecommerce_payment_entry`, the
+still holds `NULL`; and its [`canceled_at`](orders.md#canceling-an-order)). One of the fourteen creates `ecommerce_payment_entry`, the
 [payment ledger](payment.md#the-ledger); another `ecommerce_order_sequence`,
 the counter behind [yearly order numbers](orders.md#yearly-numbers), empty
 unless the shop opts in; the last two `ecommerce_coupon` and
@@ -189,7 +189,7 @@ ecommerce_coupon            ecommerce_coupon_redemption
 
 ```sh
 php oak migration migrate
-php oak migration list        # ecommerce (33/33)
+php oak migration list        # ecommerce (37/37)
 ```
 
 Revisions are **appended to the list, never inserted into it.** Oak's migrator

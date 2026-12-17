@@ -203,8 +203,9 @@ $order->saveColumns('total');
 $ledger->rebalance($order); // writes balance only
 ```
 
-`rebalance()` neither derives nor moves `payment_status` and dispatches
-nothing. A paid order whose total rose stays `paid` and owes the difference;
+`rebalance()` neither derives nor moves `payment_status`; it dispatches
+`BalanceChanged` when the balance it wrote differs from the one the order
+held, and nothing else. A paid order whose total rose stays `paid` and owes the difference;
 whether that is a problem is the shop's call, not the status's. The next
 `recompute()` (a later report) derives as usual, and since the rule reads
 refunds rather than the balance, money short of a raised total never reads as
@@ -406,15 +407,16 @@ $ledger->credit($order, 10000, 'coupon', $code); // balance 0
 | or a credit of €40                   | 60  | −60     | `paid`     | Canceled |
 
 - **The status does not move.** `cancel()` neither derives nor moves
-  `payment_status`; it dispatches `Canceled`, no payment event. The status
+  `payment_status`; it dispatches `Canceled` (after `BalanceChanged` when
+  the balance moved), no payment event. The status
   keeps saying what the payment did. A credit is no refund, so a canceled order credited back stays
   `paid`; one refunded through the gateway reads `refunded`, as any order
   would.
 - **Unpaid, it settles at once.** A canceled order nothing was captured on
   reads 0. Money that still arrives after the cancel — a customer paying an
   old checkout link — reads as to give back.
-- **Never bought.** Money arriving moves the status to `paid` but dispatches
-  no `Paid`: nothing redeems its coupon, releases its cart or fulfils it.
+- **Never bought.** Money arriving moves the status to `paid` and
+  dispatches `MoneyReceived` and `BalanceChanged`, but no `Paid`: nothing redeems its coupon, releases its cart or fulfils it.
   Refund events fire as for any order, since giving the money back is what
   comes next.
 - **Every write keeps the rule.** `recompute()` and `rebalance()` both write
@@ -436,7 +438,7 @@ $ledger->credit($order, 2000, 'coupon', $code); // €20 back as a code
 ```
 
 `credit(Order $order, int $amount, string $provider, string $reference)`
-writes one `credited` entry and recomputes.
+writes one `credited` entry, dispatches `Credited` with it, and recomputes.
 
 - **It lowers net, not returned.** `getCredited()` counts it, `getNet()`
   subtracts it, `getReturned()` does not, so `derive()` never reads a credit
@@ -447,8 +449,8 @@ writes one `credited` entry and recomputes.
   that a credit then matches keeps net ≥ total, so the order stays paid in
   full.
 - **One per reference.** Unique on `(provider, kind, reference)` like any
-  movement: crediting the same reference twice writes nothing the second
-  time.
+  movement: crediting the same reference twice writes nothing and dispatches
+  nothing the second time.
 - **A provider of its own.** The entry belongs to no payment attempt, so it
   is filed under its reference as `payment_id`. Name a provider that is not
   the gateway's (`coupon`, not `mollie`): a webhook looks payment ids up per
@@ -472,7 +474,9 @@ $outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettle
   again.
 - **A live attempt is abandoned first** ([below](#abandoning-an-attempt)),
   so the customer cannot pay it as well. If the gateway reports it paid
-  meanwhile, that lands as paid and `restart()` throws `AlreadyPaid`.
+  meanwhile, that lands as paid and `restart()` throws `AlreadyPaid`. Its
+  events go out before `pay()` is called: a listener that throws on them
+  stops `restart()` there.
 - **Then as a placement.** `payment_id` is cleared and the status derived
   without a current attempt, `pay()` is called and its outcome recorded
   through `start()`. A refused attempt reads `failed` and dispatches
@@ -531,7 +535,8 @@ $ledger->receive($order, 4500, 'transfer', 'bank-2026-118'); // your own
 
 `receive(Order $order, int $amount, string $method, ?string $reference = null)`
 writes one `captured` entry and recomputes, so it pays the order and
-dispatches `Paid` as any capture does (not on a canceled order).
+dispatches as any capture does: `MoneyReceived`, then `BalanceChanged`, then
+`Paid` (not on a canceled order).
 
 - **Filed under its reference**, as a [credit](#credits) is: the order's
   `payment_id`, its current attempt, stays as it was. With no reference one
@@ -613,10 +618,15 @@ Which figures each row reads matters once an order is
 
 The ledger dispatches the matching event — `Paid` for `paid`,
 `PaymentFailed` for `failed` and so on, nothing for `pending` — **only when
-the derived status changes**. The events, their parent
+the derived status changes**. Before it go `MoneyReceived` for every capture
+the call wrote, `Credited` for a credit, and `BalanceChanged` when the
+balance moved. The events, their parent
 `PaymentCameToNothing`, and when they go out — at once, or after an
 [`OrderLock`](orders.md#locking-an-order)'s commit — are in
-[Events](events.md#the-order-events).
+[Events](events.md#the-order-events). `BalanceChanged`'s `before` is the
+balance on the order the caller holds, so it is exact only inside the lock;
+a stale copy outside it can report a wrong `before`, or a move another
+request already reported.
 
 Several things follow from the rule, and none of them needs a transition
 guard:

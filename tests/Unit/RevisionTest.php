@@ -26,6 +26,7 @@ declare(strict_types=1);
 
 use Tests\Support\CapturingAddBalanceToOrderTable;
 use Tests\Support\CapturingAddBoxToAddresses;
+use Tests\Support\CapturingAddCanceledAtToOrderTable;
 use Tests\Support\CapturingAddCartLifecycleColumns;
 use Tests\Support\CapturingAddFulfillmentAttributesToOrderTable;
 use Tests\Support\CapturingAddFulfillmentReductionToOrderTable;
@@ -1240,5 +1241,28 @@ it(
         $revision->up();
 
         expect($revision->statements)->toBe([]);
+    }
+);
+
+it(
+    'adds canceled_at to the order table, without a backfill',
+    function (): void {
+        $revision = new CapturingAddCanceledAtToOrderTable(new QueryBuilder());
+        $revision->up();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'ALTER TABLE `ecommerce_order`'
+        );
+        expect($revision->statements[0])->toContain('ADD `canceled_at` INT');
+        expect($revision->statements[0])->not->toContain('NOT NULL');
+
+        $revision = new CapturingAddCanceledAtToOrderTable(new QueryBuilder());
+        $revision->down();
+
+        expect($revision->statements)->toHaveCount(1);
+        expect($revision->statements[0])->toContain(
+            'DROP COLUMN `canceled_at`'
+        );
     }
 );

@@ -79,6 +79,7 @@ use Tnt\Ecommerce\Tax\PriceConvention;
  * @property string|null $telephone
  * @property string|null $channel
  * @property int|null $fulfilled_at
+ * @property int|null $canceled_at
  * @property-read \dry\orm\relationship\HasMany $items
  */
 class Order extends Model implements OrderInterface, TotalingInterface
@@ -501,6 +502,17 @@ class Order extends Model implements OrderInterface, TotalingInterface
     public function getFulfilledAt(): ?int
     {
         return $this->fulfilled_at === null ? null : (int) $this->fulfilled_at;
+    }
+
+    /**
+     * When the shop canceled the order (unix time), or null while it stands
+     * or when it was canceled before `canceled_at` was kept.
+     *
+     * @return int|null
+     */
+    public function getCanceledAt(): ?int
+    {
+        return $this->canceled_at === null ? null : (int) $this->canceled_at;
     }
 
     /**

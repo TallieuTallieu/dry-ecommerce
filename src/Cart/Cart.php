@@ -626,10 +626,9 @@ class Cart implements CartInterface, TotalingInterface
             throw AlreadyCanceled::order($order);
         }
 
-        if (
-            $order->getState() !== OrderState::Draft &&
-            !$order->isRePlaceable()
-        ) {
+        $rePlaced = $order->getState() !== OrderState::Draft;
+
+        if ($rePlaced && !$order->isRePlaceable()) {
             throw AlreadyPaid::order($order);
         }
 
@@ -744,8 +743,9 @@ class Cart implements CartInterface, TotalingInterface
         $this->storage->setOrderId((int) $order->id);
 
         // Created means placement — a re-placed order announces itself again,
-        // so a listener on it must be idempotent per order id.
-        $this->events->dispatch(new Created($order));
+        // so a listener on it must be idempotent per order id. It stands for
+        // the new balance too: placing dispatches no BalanceChanged.
+        $this->events->dispatch(new Created($order, $rePlaced));
 
         if ($callback) {
             call_user_func($callback, $order);

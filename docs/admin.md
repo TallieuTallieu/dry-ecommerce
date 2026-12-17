@@ -245,18 +245,28 @@ $this->index->add_component(CancelOrderAction::link($cancel));
 It answers with a message, never an API error, since the header offers it on
 every order:
 
-| Order                      | Message                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------ |
-| canceled, money kept       | Order 2600012 canceled. € 100,00 was paid and is not refunded: refund it at the provider or credit it. |
-| canceled, nothing kept     | Order 2600012 canceled.                                                                                |
-| already canceled           | Order 2600012 was not canceled: it already was.                                                        |
-| a draft                    | Order #12 was not canceled: it is a draft, never placed.                                               |
-| refused by the shop's rule | Order 2600012 was not canceled: _the rule's reason_                                                    |
+| Order                          | Message                                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| canceled, money kept           | Order 2600012 canceled. € 100,00 was paid and is not refunded: refund it at the provider or credit it. |
+| canceled, nothing kept         | Order 2600012 canceled.                                                                                |
+| already canceled, or meanwhile | Order 2600012 was not canceled: it already was.                                                        |
+| a draft                        | Order #12 was not canceled: it is a draft, never placed.                                               |
+| refused by the shop's rule     | Order 2600012 was not canceled: _the rule's reason_                                                    |
 
-The order is named by its reference, or `#` and its row id before it has
-one. The money kept is `getNet()`. The shop's rule runs only on an order not
+"Meanwhile" is another request canceling it after the page was drawn:
+`cancel()` answered `false`. The order is named by its reference, or `#`
+and its row id before it has one. The money kept is `getNet()`. The shop's rule runs only on an order not
 canceled yet. `link($cancel)` is the action's link in a `Conditional` on
 `state` not `canceled`.
+
+**Under the lock.** It cancels inside
+[`OrderLock::run()`](orders.md#locking-an-order), on the order read under
+the lock: the shop's rule, the cancel and the message all read that copy,
+not the one dry loaded. So a payment the webhook settled while the page was
+open is in the money it reports, and the order events go out after the
+commit. Built with `new`, it takes the booted app's `OrderLock`; a lock
+passed as the third argument wins. Where no app booted the package, a
+script or a test, it runs unlocked, on the order it was handed.
 
 ## Coupons
 
