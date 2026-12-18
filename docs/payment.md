@@ -361,12 +361,13 @@ whose admin reads English sets `\dry\http\Response::$language = 'en';` in its
 | `ecommerce_coupon_type_voucher`          | the voucher type on the [coupon screen](admin.md#coupons)                                          |
 | `ecommerce_coupon_voucher_description`   | the line under a new voucher's amount                                                              |
 | `ecommerce_voucher_history_<word>`       | a voucher's History page: `title`, `singular`, `plural`, `intro`, `column_<column>`, `kind_<kind>` |
+| `ecommerce_order_log_<kind>`             | an [order log](order-log.md#its-words) line, and its screen's own words                            |
 
 `ecommerce_entry_kind_status_reported` takes the provider for its `%s`
 ("%s reported", then the status after a colon). A method without a `_card`
 word reads its word, a middle dot and the brand: "Bancontact · Maestro". The
 package words the providers `manual`, `mollie`, `coupon`, `voucher` and `null`, the
-methods `free` and `cash`, and Mollie's common methods (`applepay`,
+methods `free`, `cash` and `store_voucher` (a voucher's take), and Mollie's common methods (`applepay`,
 `bancontact`, `banktransfer`, `belfius`, `creditcard`, `directdebit`,
 `giftcard`, `googlepay`, `ideal`, `kbc`, `klarna`, `payconiq`, `paypal`,
 `pointofsale`, `voucher`).
@@ -593,8 +594,11 @@ the voucher, never below 0:
 with one voucher at once take turns on the row, so together they never take
 more than it holds. What it took is booked as one `captured` entry under the
 provider `voucher` (`PaymentLedger::PROVIDER_VOUCHER`), filed under its own
-reference as payment id, with the method `voucher` and the voucher in
-`coupon`; then the ledger recomputes. An entry that cannot be written puts
+reference as payment id, with the method `store_voucher`
+(`PaymentLedger::METHOD_STORE_VOUCHER`) and the voucher in `coupon`; then the
+ledger recomputes. The method is not `voucher`: that is Mollie's meal and eco
+vouchers, money that does come in, and `Order::getPaymentMethod()` and the
+ledger screen's method column don't show the provider. An entry that cannot be written puts
 the money back.
 
 **Inside your transaction.** The take is two statements, the voucher's

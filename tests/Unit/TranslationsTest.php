@@ -13,6 +13,7 @@ use dry\Dry;
 use dry\http\Response;
 use Tests\Support\FakeTranslator;
 use Tnt\Ecommerce\I18n\Translations;
+use Tnt\Ecommerce\Order\OrderLogKind;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
@@ -137,5 +138,13 @@ it('words every status, position, entry kind and ledger outcome', function (
         as $outcome
     ) {
         expect($keys)->toContain('ecommerce_payment_outcome_' . $outcome);
+    }
+})->with(['en', 'nl', 'fr']);
+
+it('words every line of the order log', function (string $language): void {
+    $keys = packageKeys($language);
+
+    foreach (OrderLogKind::cases() as $kind) {
+        expect($keys)->toContain('ecommerce_order_log_' . $kind->value);
     }
 })->with(['en', 'nl', 'fr']);

@@ -50,6 +50,7 @@ use Tests\Support\CapturingCreateCouponRedemptionTable;
 use Tests\Support\CapturingCreateCouponTable;
 use Tests\Support\CapturingCreateCustomerTable;
 use Tests\Support\CapturingCreateOrderItemTable;
+use Tests\Support\CapturingCreateOrderLogTable;
 use Tests\Support\CapturingCreateOrderTable;
 use Tests\Support\CapturingCreateOrderSequenceTable;
 use Tests\Support\CapturingCreatePaymentEntryTable;
@@ -1395,3 +1396,33 @@ it(
         ]);
     }
 );
+
+it('creates the order log, which goes with its order', function (): void {
+    $revision = new CapturingCreateOrderLogTable(new QueryBuilder());
+    $revision->up();
+
+    expect($revision->statements)->toHaveCount(1);
+
+    $sql = $revision->statements[0];
+
+    expect($sql)->toContain('CREATE TABLE `ecommerce_order_log`');
+    expect($sql)->toContain('`created` INT(11)');
+    expect($sql)->toContain('`order` INT(11)');
+    expect($sql)->toContain('`kind` VARCHAR(64)');
+    expect($sql)->toContain('`amount` BIGINT(20) NULL');
+    expect($sql)->toContain('`entry` INT(11) NULL');
+    expect($sql)->toContain('`text` TEXT NULL');
+    expect($sql)->toContain('`reason` TEXT NULL');
+    expect($sql)->toContain('`by` VARCHAR(255) NULL');
+    expect($sql)->toContain('`data` TEXT NULL');
+    expect($sql)->toContain(
+        'REFERENCES `ecommerce_order` (`id`) ON DELETE CASCADE'
+    );
+    expect($sql)->toContain('REFERENCES `ecommerce_payment_entry` (`id`)');
+    expect($sql)->toContain('INDEX `idx_order_id` (`order`, `id`)');
+
+    $revision = new CapturingCreateOrderLogTable(new QueryBuilder());
+    $revision->down();
+
+    expect($revision->statements)->toBe(['DROP TABLE `ecommerce_order_log`']);
+});

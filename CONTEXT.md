@@ -80,7 +80,8 @@ _Avoid_: Fixed coupon (a reduction), credit, gift card (one use of it)
 
 **Take**:
 What a voucher paid toward an order at placing: a capture under the provider
-`voucher`, its coupon balance lowered by as much.
+`voucher` with the method `store_voucher`, its coupon balance lowered by as
+much.
 _Avoid_: Redemption (a reduction coupon's), voucher payment (the cart's
 figure before placing)
 

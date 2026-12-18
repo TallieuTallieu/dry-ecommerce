@@ -50,10 +50,15 @@ class PaymentLedger
     public const PROVIDER_MANUAL = 'manual';
 
     /**
-     * The provider a voucher's take is filed under ({@see takeVoucher()}),
-     * and the method its capture carries.
+     * The provider a voucher's take is filed under ({@see takeVoucher()}).
      */
     public const PROVIDER_VOUCHER = PaymentEntry::PROVIDER_VOUCHER;
+
+    /**
+     * The method a voucher's take is captured with ({@see takeVoucher()}):
+     * its own word, so a take never reads as Mollie's `voucher` method.
+     */
+    public const METHOD_STORE_VOUCHER = PaymentEntry::METHOD_STORE_VOUCHER;
 
     private OrderEvents $events;
 
@@ -468,7 +473,7 @@ class PaymentLedger
      * pay(): take up to the order's balance — never more than its total —
      * off the voucher's balance in one statement, so two orders paying with
      * one voucher at once never spend more than it holds, and book what it
-     * took as a capture under {@see PROVIDER_VOUCHER}, method `voucher`, the
+     * took as a capture under {@see PROVIDER_VOUCHER}, method `store_voucher`, the
      * coupon on the entry. A take that covers the order also reports it
      * paid, a `status_reported` under its reference, so the order stays paid
      * once its total is raised ({@see Order::isPaidByVoucher()}). Then
@@ -518,7 +523,7 @@ class PaymentLedger
             );
             $entry->amount = $taken;
             $entry->reference = $reference;
-            $entry->method = self::PROVIDER_VOUCHER;
+            $entry->method = self::METHOD_STORE_VOUCHER;
             $entry->coupon = $coupon;
 
             try {

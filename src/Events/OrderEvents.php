@@ -14,12 +14,14 @@ use Tnt\Ecommerce\Events\Order\OrderEvent;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Order\OrderLog;
 
 /**
  * The one sender every order event of the package goes through. Sending
  * runs the package's own reactions first — on {@see Paid}, redeem the
  * order's coupon and release its cart ({@see CartRelease}) — then dispatches
- * the event object, so a listener on a parent class hears it too. Inside
+ * the event object, so a listener on a parent class hears it too. Receiving
+ * one writes its line in the {@see OrderLog} at once. Inside
  * the outermost {@see \Tnt\Ecommerce\Order\OrderLock::run()} events wait for
  * its commit and are dropped on rollback; anywhere else they go out at once.
  * A container singleton: the lock and every writer must share the queue.
@@ -94,13 +96,21 @@ class OrderEvents
     }
 
     /**
-     * Send an event, or keep it for the commit while a lock is open.
+     * Write the event's line in the order log, then send the event, or keep
+     * it for the commit while a lock is open: the line commits or rolls back
+     * with the change. See docs/order-log.md.
      *
      * @param OrderEvent $event
      * @return void
      */
     public function dispatch(OrderEvent $event): void
     {
+        if ($this->app !== null && $this->app->has(OrderLog::class)) {
+            /** @var OrderLog $log */
+            $log = $this->app->get(OrderLog::class);
+            $log->record($event);
+        }
+
         if ($this->queue !== null) {
             $this->queue[] = $event;
 
