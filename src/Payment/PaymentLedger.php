@@ -607,8 +607,8 @@ class PaymentLedger
      * it: the subtotal, the reduction (the lines' frozen shares and what came
      * off delivery), the tax at each line's frozen rate and at delivery's,
      * and the total under the order's own price convention; then the
-     * balance. The totals and the balance land in one write, then the order
-     * lets go of its customer's basket ({@see unlinkBaskets()}). Dispatches
+     * balance. The totals and the balance land in one write, then the
+     * customer's basket is released ({@see releaseBaskets()}). Dispatches
      * {@see BalanceChanged} when the balance moved, then {@see Edited}, every
      * time. Moves no status: a paid order stays paid, and its balance says
      * what is owed or to give back. Run it inside
@@ -697,7 +697,7 @@ class PaymentLedger
             $order->balance = $balance;
 
             $this->writeTotals($order);
-            $this->unlinkBaskets($order);
+            $this->releaseBaskets($order, $this->clock->now()->getTimestamp());
             $this->balanceMoved($order, $balanceBefore, $balance);
             $this->hold(new Edited($order, $totalBefore, $total));
         });
@@ -1124,22 +1124,25 @@ class PaymentLedger
     }
 
     /**
-     * Unlink the edited order from every living cart, so re-placing from the
-     * customer's basket places a new order rather than freeze the basket over
-     * the edit. The basket keeps its lines; a soft-deleted cart keeps its link
-     * as provenance. In {@see retotal()}'s call, so inside the lock the edit
-     * and the unlink commit or roll back together. A test seam like
-     * {@see write()}.
+     * Release every living cart linked to the edited order: soft-delete it,
+     * as {@see \Tnt\Ecommerce\Cart\CartRelease} does at Paid, and keep its
+     * link as provenance. A soft-deleted cart is absent to the storage, so
+     * the customer's next visit starts a fresh cart, and a checkout can no
+     * longer re-place the order over the edit. In {@see retotal()}'s call, so
+     * inside the lock the edit and the release commit or roll back together.
+     * A test seam like {@see write()}.
      *
      * @param Order $order
+     * @param int $now The unix time for `deleted`, from the ledger's clock.
      * @return void
      */
-    protected function unlinkBaskets(Order $order): void
+    protected function releaseBaskets(Order $order, int $now): void
     {
         Connection::get()->update_query(
             'UPDATE `' .
                 CartModel::get_full_table_name() .
-                '` SET `order` = NULL WHERE `order` = ? AND `deleted` IS NULL',
+                '` SET `deleted` = ? WHERE `order` = ? AND `deleted` IS NULL',
+            $now,
             (int) $order->id
         );
     }

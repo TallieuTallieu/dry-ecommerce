@@ -9,17 +9,22 @@ declare(strict_types=1);
  * other share is kept, held to the line's price, and new lines take none.
  * The totals and the balance land in one write, then BalanceChanged and
  * Edited go out. A paid order stays paid; its balance says the difference.
- * sc-12949: the edited order lets go of its basket, so re-placing from it
- * places a new order.
+ * sc-12949: the edit releases the customer's basket — soft-deleted, its
+ * link kept — so the next visit starts a fresh cart and nothing can re-place
+ * the order over the edit.
  */
 
 use Oak\Dispatcher\Dispatcher;
+use Tests\Support\CartTable;
 use Tests\Support\CouponStore;
 use Tests\Support\FakeBuyable;
+use Tests\Support\FakeCookie;
 use Tests\Support\FakeDiscountCode;
 use Tests\Support\FakeFulfillment;
 use Tests\Support\FakeTaxableBuyable;
 use Tests\Support\FakeUndiscountedBuyable;
+use Tests\Support\InMemoryCart;
+use Tests\Support\InMemoryCookieCartStorage;
 use Tests\Support\InMemoryCoupon;
 use Tests\Support\InMemoryOrder;
 use Tests\Support\InMemoryOrderCart;
@@ -59,7 +64,7 @@ beforeEach(function (): void {
  *
  * @param list<OrderEvent> $heard
  * @param list<\Tnt\Ecommerce\Contracts\FulfillmentInterface> $fulfillments
- * @return array{InMemoryOrderCart, InMemoryPaymentLedger, InMemoryCartStorage}
+ * @return array{InMemoryOrderCart, InMemoryPaymentLedger, InMemoryCartStorage, CartTable}
  */
 function editCart(
     array &$heard,
@@ -78,9 +83,58 @@ function editCart(
         tax: $tax ?? new TaxPolicy(PriceConvention::Inclusive, 21),
         dispatcher: $dispatcher
     );
-    $ledger->baskets = [$storage];
+    $ledger->carts = new CartTable();
 
-    return [$cart, $ledger, $storage];
+    return [$cart, $ledger, $storage, $ledger->carts];
+}
+
+/**
+ * The customer's basket as a row of the ledger's `ecommerce_cart`, linked to
+ * the order the way placing links it, behind the visitor's cookie.
+ *
+ * @param InMemoryPaymentLedger $ledger
+ * @param FakeCookie $cookie
+ * @param InMemoryOrder $order
+ * @return InMemoryCart
+ */
+function basketRow(
+    InMemoryPaymentLedger $ledger,
+    FakeCookie $cookie,
+    InMemoryOrder $order
+): InMemoryCart {
+    assert($ledger->carts !== null);
+    $before = array_keys($ledger->carts->rows);
+
+    (new InMemoryCookieCartStorage($cookie, 30, $ledger->carts))->setOrderId(
+        (int) $order->id
+    );
+
+    $id = array_values(
+        array_diff(array_keys($ledger->carts->rows), $before)
+    )[0];
+
+    return $ledger->carts->rows[$id];
+}
+
+/**
+ * A cart row of its own in the ledger's `ecommerce_cart`.
+ *
+ * @param InMemoryPaymentLedger $ledger
+ * @param int|null $order
+ * @param int|null $deleted
+ * @return InMemoryCart
+ */
+function cartRow(
+    InMemoryPaymentLedger $ledger,
+    ?int $order,
+    ?int $deleted = null
+): InMemoryCart {
+    $row = new InMemoryCart($ledger->carts);
+    $row->order = $order;
+    $row->deleted = $deleted;
+    $row->save();
+
+    return $row;
 }
 
 /**
@@ -666,51 +720,75 @@ it(
 );
 
 it(
-    'lets go of its basket, so checking out from it places a new order',
+    'releases its basket, so the next visit starts a fresh cart',
     function (): void {
         /** @var list<OrderEvent> $heard */
         $heard = [];
-        [$cart, $ledger, $storage] = editCart($heard);
+        [$cart, $ledger, , $carts] = editCart($heard);
 
         $cart->add(new FakeBuyable('1', 3000));
         $cart->checkout();
 
         $order = $cart->placed();
         reportOn($ledger, $order, PaymentStatus::Failed);
-        expect($storage->getOrderId())->toBe($order->id);
+
+        $cookie = new FakeCookie();
+        $basket = basketRow($ledger, $cookie, $order);
+        // A second tab's cart on the same order, one released at an earlier
+        // payment, and another order's.
+        $tab = cartRow($ledger, (int) $order->id);
+        $earlier = cartRow($ledger, (int) $order->id, 1000);
+        $other = cartRow($ledger, (int) $order->id + 1);
 
         $order->getItems()[0]->setQuantity(2);
         $ledger->retotal($order);
 
-        expect($ledger->unlinked)->toBe([$order->id]);
-        expect($storage->getOrderId())->toBeNull();
+        expect($ledger->released)->toBe([$order->id]);
+        expect($basket->deleted)->toBeInt();
+        expect($basket->order)->toBe($order->id);
+        expect($tab->deleted)->toBeInt();
+        expect($tab->order)->toBe($order->id);
+        expect($earlier->deleted)->toBe(1000);
+        expect($other->deleted)->toBeNull();
 
-        // The basket kept its lines; with no order linked, the shop checks out.
-        $cart->checkout();
+        // The next visit finds no cart behind its cookie: a fresh one starts,
+        // linked to nothing, so its checkout cannot re-place the order.
+        $next = new InMemoryCookieCartStorage($cookie, 30, $carts);
 
-        expect($cart->placed())->not->toBe($order);
-        expect($cart->placed()->getTotal())->toBe(3000);
+        expect($next->getOrderId())->toBeNull();
+        expect($next->items())->toBe([]);
+
+        $next->setFulfillmentId('pickup');
+
+        expect($carts->rows)->toHaveCount(5);
+        expect($next->getOrderId())->toBeNull();
+        expect($basket->fulfillment_method)->toBeNull();
         expect($order->getTotal())->toBe(6000);
-        expect($order->getItems()[0]->getQuantity())->toBe(2);
     }
 );
 
-it('keeps its basket linked when the retotal is refused', function (
+it('releases no basket when the retotal is refused', function (
     Closure $refusable
 ): void {
     /** @var list<OrderEvent> $heard */
     $heard = [];
-    [$cart, $ledger, $storage] = editCart($heard);
+    [$cart, $ledger, , $carts] = editCart($heard);
 
     $cart->add(new FakeBuyable('1', 3000));
     $cart->checkout();
 
     $order = $cart->placed();
     $refusable($ledger, $order);
+    $cookie = new FakeCookie();
+    $basket = basketRow($ledger, $cookie, $order);
 
     expect(fn() => $ledger->retotal($order))->toThrow(Exception::class);
-    expect($ledger->unlinked)->toBe([]);
-    expect($storage->getOrderId())->toBe($order->id);
+    expect($ledger->released)->toBe([]);
+    expect($basket->deleted)->toBeNull();
+    expect($basket->order)->toBe($order->id);
+    expect(
+        (new InMemoryCookieCartStorage($cookie, 30, $carts))->getOrderId()
+    )->toBe($order->id);
 })->with([
     // The checkout's own attempt, still pending.
     'a payment under way' => [static function (): void {}],

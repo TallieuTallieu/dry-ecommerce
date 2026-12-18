@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use LogicException;
-use Tnt\Ecommerce\Contracts\CartStorageInterface;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Order\OrderState;
@@ -140,30 +139,32 @@ final class InMemoryPaymentLedger extends PaymentLedger
     }
 
     /**
-     * The living carts `unlinkBaskets()` reaches, as rows of `ecommerce_cart`.
-     *
-     * @var list<CartStorageInterface>
+     * `ecommerce_cart`, the rows `releaseBaskets()` reaches; null for none.
      */
-    public array $baskets = [];
+    public ?CartTable $carts = null;
 
     /**
-     * The order each `unlinkBaskets()` statement was for, in order.
+     * The order each `releaseBaskets()` statement was for, in order.
      *
      * @var list<int|null>
      */
-    public array $unlinked = [];
+    public array $released = [];
 
     /**
+     * The UPDATE: soft-delete every living row linked to the order, keeping
+     * the link.
+     *
      * @param Order $order
+     * @param int $now
      * @return void
      */
-    protected function unlinkBaskets(Order $order): void
+    protected function releaseBaskets(Order $order, int $now): void
     {
-        $this->unlinked[] = $order->id;
+        $this->released[] = $order->id;
 
-        foreach ($this->baskets as $basket) {
-            if ($basket->getOrderId() === $order->id) {
-                $basket->setOrderId(null);
+        foreach ($this->carts->rows ?? [] as $row) {
+            if ($row->order === $order->id && $row->deleted === null) {
+                $row->deleted = $now;
             }
         }
     }

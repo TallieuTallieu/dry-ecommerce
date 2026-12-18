@@ -353,8 +353,8 @@ Two consequences:
   over a goodwill gesture. See
   [the two kinds of refund](payment.md#the-two-kinds-of-refund).
 - **An edited order is not re-placed from its basket.** An
-  [edit](#editing-a-placed-order) unlinks the customer's basket, so a
-  checkout from it places a new order. See
+  [edit](#editing-a-placed-order) releases the customer's basket, so a
+  checkout starts from a fresh cart. See
   [the customer's basket](#the-customers-basket).
 
 ## The two records of the customer
@@ -761,7 +761,7 @@ order's coupon.
 An order placed before `discount_percentage` was frozen reads as placed
 without a percentage.
 
-`retotal()` moves no status and writes no ledger entry. It unlinks the
+`retotal()` moves no status and writes no ledger entry. It releases the
 [customer's basket](#the-customers-basket), then dispatches
 `BalanceChanged` when the balance moved, then `Edited`, with the total
 before and after, on every retotal it does not refuse; inside the lock they
@@ -807,25 +807,26 @@ with it.
 
 ### The customer's basket
 
-An edited order lets go of its customer's basket: `retotal()` sets the
-[cart→order link](cart.md#the-cart-order-link) to NULL on every living cart
-that points at the order, in the same call, so inside the lock the edit and
-the unlink commit or roll back together. A checkout from that basket — a retry
-after a failed payment — finds no order linked and places a new one, rather
-than [re-place](#re-placement) the edited order over the edit. The edited
-order stays as the shop left it, unpaid: cancel it, or send a pay link.
+An edit releases the customer's basket. `retotal()` soft-deletes every
+living cart whose [cart→order link](cart.md#the-cart-order-link) points at
+the order, as [Paid](payment.md#paid-releases-the-cart) does: `deleted` is
+set and the link stays, as provenance. It happens in the same call, so
+inside the lock the edit and the release commit or roll back together.
 
-- **The basket keeps its lines**, as the customer left them: the new order is
-  frozen from those, not from the edit.
-- **A refused retotal keeps the link.** So does a soft-deleted cart: a paid
-  order's cart keeps it as provenance.
+A soft-deleted cart is absent to the storages. The customer's next visit
+starts a fresh, empty cart, linked to nothing. A checkout from it — a retry
+after a failed payment — places a new order; it cannot
+[re-place](#re-placement) the edited order over the edit. The edited order
+stays as the shop left it, unpaid: cancel it, or send a pay link.
+
+- **The customer finds an empty basket.** The old lines live on in the
+  order, not in a cart.
+- **A refused retotal releases nothing.** Nor does a rolled-back one.
+- **Paying the edited order later releases nothing more.** Paid finds the
+  basket already released, so its release is a no-op.
 - **Only `ecommerce_cart` is reached.** The session and cookie storages keep
-  their link there; a shop's own `CartStorageInterface` that keeps it
-  elsewhere unlinks it itself.
-- **Paying the edited order releases no basket.** [Paid](payment.md#paid-releases-the-cart)
-  follows the link, and there is none left: the customer's basket stays, with
-  its old lines. A shop that sends a pay link and wants the basket emptied
-  once it is paid does so itself.
+  their carts there; a shop's own `CartStorageInterface` that keeps them
+  elsewhere releases its basket itself.
 - **Re-place through the link.** The basket protects the edit only when the
   checkout finds the order to re-place through it (`getOrderId()`, as
   [re-placement](#re-placement) describes). A project that calls
