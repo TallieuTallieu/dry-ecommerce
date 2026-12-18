@@ -42,6 +42,14 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
     const TABLE = 'ecommerce_customer';
 
     /**
+     * None of its own. Declared so a project's map rewrites this array, not
+     * the one dry's Model shares with every model that has none.
+     *
+     * @var array<string, string>
+     */
+    public static $special_fields = [];
+
+    /**
      * The addresses the shop has picked for this checkout, by type.
      * Deliberately not a column: it lives exactly as long as the request.
      *
@@ -58,14 +66,22 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
      * keeps the package id-only: the shop passes what it knows, and only a
      * fresh row takes it — an existing row's email is not touched here (for
      * account customers the account owns it; see {@see \Tnt\Ecommerce\Account\SyncsCustomer}).
-     * See docs/customer.md.
+     * Called on the package's class, the row is read and built as the class
+     * `ecommerce.models` names. See docs/customer.md.
      *
      * @param int $userId
      * @param string $email Seed for a freshly created row only.
-     * @return self
+     * @return static
      */
     public static function forUser(int $userId, string $email = ''): self
     {
+        $class = Models::customer();
+
+        if (static::class === self::class && $class !== self::class) {
+            /** @var static */
+            return $class::forUser($userId, $email);
+        }
+
         $existing = static::findByUser($userId);
 
         if ($existing !== null) {
@@ -100,10 +116,11 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
      * out so a test can run the race without a connection.
      *
      * @param int $userId
-     * @return self|null
+     * @return static|null
      */
     protected static function findByUser(int $userId): ?self
     {
+        /** @var static|null */
         return CustomerRepository::create()->byUser($userId)->firstOrNull();
     }
 
@@ -171,7 +188,7 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
      */
     public function get_addresses()
     {
-        return $this->has_many(Address::class, 'customer');
+        return $this->has_many(Models::address(), 'customer');
     }
 
     /**

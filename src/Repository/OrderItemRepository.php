@@ -8,13 +8,14 @@ use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\OrderItem;
 
 /**
- * Reads `ecommerce_order_item`.
+ * Reads `ecommerce_order_item`, as the class `ecommerce.models` names.
  *
  * Order lines are a frozen copy of the cart lines at checkout, so the only
  * question ever asked of them is "which lines belong to this order", in the
  * order they were added.
  *
- * @extends Repository<OrderItem>
+ * @template TModel of OrderItem = OrderItem
+ * @extends Repository<TModel>
  */
 class OrderItemRepository extends Repository
 {

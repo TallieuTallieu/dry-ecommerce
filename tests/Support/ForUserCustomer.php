@@ -64,10 +64,11 @@ final class ForUserCustomer extends Customer
 
     /**
      * @param int $userId
-     * @return Customer|null
+     * @return static|null
      */
     protected static function findByUser(int $userId): ?Customer
     {
+        /** @var static|null */
         return static::$rows[$userId] ?? null;
     }
 

@@ -9,15 +9,19 @@ use Tnt\Dbi\Criteria\LessThan;
 use Tnt\Dbi\Criteria\OrderBy;
 use Tnt\Dbi\QueryBuilder;
 use Tnt\Ecommerce\Model\Customer;
+use Tnt\Ecommerce\Model\Models;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
- * Reads `ecommerce_order`.
+ * Reads `ecommerce_order`, as the class `ecommerce.models` names. A
+ * project's subclass types its results with
+ * `@extends OrderRepository<\app\model\Order>`.
  *
- * @extends Repository<Order>
+ * @template TModel of Order = Order
+ * @extends Repository<TModel>
  */
 class OrderRepository extends Repository
 {
@@ -43,11 +47,14 @@ class OrderRepository extends Repository
      *
      * @param int $id
      * @param class-string<Order> $class What to read the row as: a
-     *        project's subclass keeps its own class under the lock.
+     *        project's subclass keeps its own class under the lock. The
+     *        package's class reads as the one `ecommerce.models` names.
      * @return Order|null
      */
     public function lock(int $id, string $class = Order::class): ?Order
     {
+        $class = Models::resolve($class);
+
         return $this->lockingRead(
             'SELECT * FROM `' .
                 $class::get_full_table_name() .

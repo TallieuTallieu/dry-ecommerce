@@ -118,14 +118,19 @@ class Order extends Model implements OrderInterface, TotalingInterface
 
     /**
      * A fresh draft, not yet saved: every column placement writes left NULL,
-     * which is what "not filled in yet" looks like. See docs/orders.md.
+     * which is what "not filled in yet" looks like. Called on the package's
+     * class, a draft of the class `ecommerce.models` names; on a subclass,
+     * of that subclass. See docs/orders.md.
      *
      * @return static
      */
     public static function newDraft(): static
     {
-        /** @phpstan-ignore new.static */
-        $order = new static();
+        $class =
+            static::class === self::class ? Models::order() : static::class;
+
+        /** @var static $order */
+        $order = new $class();
         $order->state = OrderState::Draft->value;
         $order->created = Clock::time();
         $order->updated = Clock::time();
@@ -394,7 +399,9 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     protected function newOrderItem(): OrderItem
     {
-        return new OrderItem();
+        $class = Models::orderItem();
+
+        return new $class();
     }
 
     /**
@@ -684,7 +691,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
      */
     public function get_items()
     {
-        return $this->has_many(OrderItem::class, 'order');
+        return $this->has_many(Models::orderItem(), 'order');
     }
 
     /**
