@@ -19,15 +19,19 @@ use dry\admin\component\StringEdit;
 use dry\admin\component\StringView;
 use dry\admin\component\TextEntry;
 use dry\api\ConvertableToApiException;
+use dry\http\Response;
 use dry\orm\action\Create;
 use dry\orm\action\Delete;
 use dry\orm\action\DeleteAll;
 use dry\orm\action\Edit;
 use dry\orm\action\MultiDelete;
+use dry\orm\action\SubPage;
+use dry\orm\component\InlineManager;
 use dry\orm\Manager;
 use Tnt\Ecommerce\Admin\CouponManager;
 use Tnt\Ecommerce\Admin\CouponRedemptionManager;
 use Tnt\Ecommerce\Admin\CouponSearcher;
+use Tnt\Ecommerce\Admin\VoucherHistoryManager;
 use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\CouponCodeRefused;
 use Tnt\Ecommerce\CouponTakesNothing;
@@ -35,9 +39,11 @@ use Tnt\Ecommerce\Discount\CouponType;
 use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\CouponRedemption;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\NotACouponAmount;
 use Tnt\Ecommerce\NotAnAmount;
 use Tnt\Ecommerce\NotAPercentage;
+use Tnt\Ecommerce\Payment\EntryKind;
 
 /**
  * An EnumSwitcher tab's key and the fields it asks, through any Stack.
@@ -124,8 +130,50 @@ it('shows a new coupon\'s value fields from the start', function (): void {
         [CouponType::Percentage->value, ['percent', 'max_uses']],
         // The balance is a fixed coupon's limit: no use limit to set.
         [CouponType::Fixed->value, ['amount']],
+        // A voucher's too.
+        [CouponType::Voucher->value, ['amount']],
     ]);
 });
+
+it(
+    'shows a voucher\'s amount and balance read-only on edit',
+    function (): void {
+        $edit = (new CouponManager())->actions[1];
+        assert($edit instanceof Edit);
+
+        $values = array_values(
+            array_filter(
+                $edit->components,
+                static fn(mixed $c): bool => $c instanceof Conditional &&
+                    in_array('balance_amount', conditionalFields($c), true)
+            )
+        );
+        expect($values)->toHaveCount(1);
+
+        $branch = null;
+        foreach ($values[0]->branches as [$test, $components]) {
+            if ($test->evaluate(Coupon::voucher(5000))) {
+                $branch = $components;
+            }
+        }
+        assert(is_array($branch));
+
+        /** @var array<int, dry\admin\component\Component> $branch */
+        expect(fieldsOf($branch))->toBe(['amount', 'balance_amount']);
+        foreach ($branch as $field) {
+            assert($field instanceof StringEdit);
+            expect($field->disabled)->toBeTrue();
+        }
+
+        $type = $edit->components[0];
+        assert($type instanceof EnumEdit);
+        expect(array_column($type->values, 0))->toBe([
+            CouponType::Percentage->value,
+            CouponType::Fixed->value,
+            CouponType::Voucher->value,
+        ]);
+    }
+);
 
 it('asks a code on create only, and offers to copy it', function (): void {
     [$create, $edit] = (new CouponManager())->actions;
@@ -216,13 +264,109 @@ it('lets a coupon\'s dates be empty, on create and edit', function (): void {
 it('lists a coupon\'s redemptions on a page of their own', function (): void {
     $manager = new CouponManager();
 
-    expect($manager->subpages)->toHaveCount(1);
+    expect($manager->subpages)->toHaveCount(2);
     expect($manager->subpages[0]->id)->toBe('redemptions');
     expect($manager->subpages[0]->offers_to_save())->toBeFalse();
 });
 
 it('writes nothing on the redemptions list', function (): void {
     expect((new CouponRedemptionManager())->actions)->toBe([]);
+});
+
+it(
+    'lists a voucher\'s ledger entries on a History page, vouchers only',
+    function (): void {
+        $history = (new CouponManager())->subpages[1];
+        assert($history instanceof SubPage);
+
+        expect($history->id)->toBe('history');
+        expect($history->offers_to_save())->toBeFalse();
+        expect(
+            $history->visible_when?->evaluate(Coupon::voucher(5000))
+        )->toBeTrue();
+        expect(
+            $history->visible_when?->evaluate(Coupon::fixed(5000))
+        )->toBeFalse();
+        expect(
+            $history->visible_when?->evaluate(Coupon::percentage('5'))
+        )->toBeFalse();
+
+        $inline = $history->components[0];
+        assert($inline instanceof InlineManager);
+        expect($inline->manager_to_inline)->toBeInstanceOf(
+            VoucherHistoryManager::class
+        );
+        // The entry's coupon column.
+        expect($inline->restrict_by_foreign_key)->toBe('coupon');
+    }
+);
+
+it(
+    'writes nothing on the history, and lists only what moves the balance',
+    function (): void {
+        $manager = new VoucherHistoryManager();
+
+        expect($manager->actions)->toBe([]);
+        expect($manager->index->row_action)->toBeNull();
+        // Not the `status_reported` a take paying the order whole writes.
+        expect($manager->where)->toBe([
+            '`kind` IN (\'captured\', \'capture_reversed\', \'credited\')',
+        ]);
+    }
+);
+
+it(
+    'shows a history entry\'s order, movement and effect on the balance',
+    function (): void {
+        $order = new Order();
+        $order->id = 12;
+        $order->order_id = '2600012';
+
+        $entry = new PaymentEntry();
+        $entry->order = $order;
+        $entry->provider = PaymentEntry::PROVIDER_VOUCHER;
+        $entry->kind = EntryKind::Captured->value;
+        $entry->amount = 3000;
+
+        expect(VoucherHistoryManager::order($entry))->toBe('12 · 2600012');
+        expect(VoucherHistoryManager::kind($entry))->toBe('Taken');
+        expect(VoucherHistoryManager::amount($entry))->toBe('−€ 30,00');
+
+        $entry->kind = EntryKind::CaptureReversed->value;
+        expect(VoucherHistoryManager::kind($entry))->toBe('Given back');
+        expect(VoucherHistoryManager::amount($entry))->toBe('+€ 30,00');
+
+        $entry->kind = EntryKind::Credited->value;
+        expect(VoucherHistoryManager::kind($entry))->toBe('Credited back');
+        expect(VoucherHistoryManager::amount($entry))->toBe('+€ 30,00');
+
+        Response::$language = 'nl';
+        expect(VoucherHistoryManager::kind($entry))->toBe('Teruggestort');
+        expect(VoucherHistoryManager::word('title'))->toBe('Geschiedenis');
+
+        Response::$language = 'fr';
+        expect(VoucherHistoryManager::kind($entry))->toBe('Recrédité');
+        expect(VoucherHistoryManager::word('title'))->toBe('Historique');
+    }
+);
+
+it('words the voucher type in the request\'s language', function (): void {
+    $type = static function (): string {
+        $edit = (new CouponManager())->actions[1];
+        assert($edit instanceof Edit);
+        $enum = $edit->components[0];
+        assert($enum instanceof EnumEdit);
+
+        return $enum->values[2][1];
+    };
+
+    expect($type())->toBe('Voucher');
+
+    Response::$language = 'nl';
+    expect($type())->toBe('Waardebon');
+
+    Response::$language = 'fr';
+    expect($type())->toBe('Bon d’achat');
 });
 
 it('shows a coupon\'s value, balance, uses and validity', function (): void {
@@ -234,6 +378,11 @@ it('shows a coupon\'s value, balance, uses and validity', function (): void {
     expect(CouponManager::value($fixed))->toBe('25.00');
     expect(CouponManager::balance($percentage))->toBe('');
     expect(CouponManager::balance($fixed))->toBe('12.50');
+
+    $voucher = Coupon::voucher(5000);
+    $voucher->balance = 2000;
+    expect(CouponManager::value($voucher))->toBe('50.00');
+    expect(CouponManager::balance($voucher))->toBe('20.00');
     expect(CouponManager::uses($percentage))->toBe('0 / 1');
     expect(CouponManager::uses($fixed))->toBe('0');
     expect(CouponManager::validity($fixed))->toBe('always');

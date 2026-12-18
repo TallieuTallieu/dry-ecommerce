@@ -328,8 +328,9 @@ arrived. `moneyArrived()` is true for `paid`, `partially_refunded` and
 ## Translating the package's words
 
 Every payment word the package shows (a status, a position, a ledger entry's
-kind, a provider, a payment method, and the
-[Ledger screen](admin.md#the-ledger)'s own) reads through one chain of dry
+kind, a provider, a payment method, the
+[Ledger screen](admin.md#the-ledger)'s own, and the
+[coupon screen](admin.md#coupons)'s voucher words) reads through one chain of dry
 translators, in the request's language (`Response::$language`):
 
 1. the project's `app/i18n/<language>.inc.php`,
@@ -357,6 +358,9 @@ whose admin reads English sets `\dry\http\Response::$language = 'en';` in its
 | `ecommerce_payment_outcome_<outcome>`    | a payment's outcome on the Ledger: `pending` reads "Waiting"; also `received`, `open` |
 | `ecommerce_ledger_step_<kind>`           | an entry as a step of the Ledger's timeline: `captured` reads "received"              |
 | `ecommerce_ledger_<word>`                | the Ledger's `title`, `intro`, `singular`, `plural` and `column_<column>` headers     |
+| `ecommerce_coupon_type_voucher`          | the voucher type on the [coupon screen](admin.md#coupons)                             |
+| `ecommerce_coupon_voucher_description`   | the line under a new voucher's amount                                                 |
+| `ecommerce_voucher_history_<word>`       | a voucher's History page: `title`, `intro`, `column_<column>`, `kind_<kind>`          |
 
 `ecommerce_entry_kind_status_reported` takes the provider for its `%s`
 ("%s reported", then the status after a colon). A method without a `_card`

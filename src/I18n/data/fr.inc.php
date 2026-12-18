@@ -108,4 +108,23 @@ return [
     'ecommerce_ledger_step_credited' => 'crédité',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandonné',
     'ecommerce_ledger_step_capture_reversed' => 'rendu',
+
+    // The coupon screen's voucher type, and a voucher's History page: its
+    // title, intro, column headers and the entries that move its balance,
+    // by EntryKind.
+    'ecommerce_coupon_type_voucher' => 'Bon d’achat',
+    'ecommerce_coupon_voucher_description' =>
+        'De l’argent : il paie la commande sur son solde et ne déduit rien du total.',
+    'ecommerce_voucher_history_title' => 'Historique',
+    'ecommerce_voucher_history_singular' => 'écriture',
+    'ecommerce_voucher_history_plural' => 'écritures',
+    'ecommerce_voucher_history_intro' =>
+        'Chaque utilisation, restitution et crédit, le plus récent d’abord. Le montant est son effet sur le solde.',
+    'ecommerce_voucher_history_column_date' => 'Date',
+    'ecommerce_voucher_history_column_order' => 'Commande',
+    'ecommerce_voucher_history_column_kind' => 'Mouvement',
+    'ecommerce_voucher_history_column_amount' => 'Montant',
+    'ecommerce_voucher_history_kind_captured' => 'Utilisé',
+    'ecommerce_voucher_history_kind_capture_reversed' => 'Rendu',
+    'ecommerce_voucher_history_kind_credited' => 'Recrédité',
 ];

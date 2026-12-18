@@ -107,4 +107,23 @@ return [
     'ecommerce_ledger_step_credited' => 'credited',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandoned',
     'ecommerce_ledger_step_capture_reversed' => 'given back',
+
+    // The coupon screen's voucher type, and a voucher's History page: its
+    // title, intro, column headers and the entries that move its balance,
+    // by EntryKind.
+    'ecommerce_coupon_type_voucher' => 'Voucher',
+    'ecommerce_coupon_voucher_description' =>
+        'Money: it pays the order from its balance and takes nothing off the total.',
+    'ecommerce_voucher_history_title' => 'History',
+    'ecommerce_voucher_history_singular' => 'entry',
+    'ecommerce_voucher_history_plural' => 'entries',
+    'ecommerce_voucher_history_intro' =>
+        'Every take, give-back and credit, newest first. The amount is what it did to the balance.',
+    'ecommerce_voucher_history_column_date' => 'Date',
+    'ecommerce_voucher_history_column_order' => 'Order',
+    'ecommerce_voucher_history_column_kind' => 'Movement',
+    'ecommerce_voucher_history_column_amount' => 'Amount',
+    'ecommerce_voucher_history_kind_captured' => 'Taken',
+    'ecommerce_voucher_history_kind_capture_reversed' => 'Given back',
+    'ecommerce_voucher_history_kind_credited' => 'Credited back',
 ];

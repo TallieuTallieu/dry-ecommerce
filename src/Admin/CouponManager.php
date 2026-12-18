@@ -30,14 +30,16 @@ use dry\orm\paginate\Paginator;
 use dry\orm\sort\StaticSorter;
 use Tnt\Ecommerce\Clock\Clock;
 use Tnt\Ecommerce\Discount\CouponType;
+use Tnt\Ecommerce\I18n\Translations;
 use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Money;
 
 /**
  * The package's coupons: create one with a generated code, edit its dates,
- * limits and note, read its balance, uses and redemptions. Nothing registers
- * it — a project adds `new CouponManager()` to a portal of its own. No delete:
- * a coupon an order was placed with stays. See docs/admin.md#coupons.
+ * limits and note, read its balance, uses and redemptions, and a voucher's
+ * history. Nothing registers it — a project adds `new CouponManager()` to a
+ * portal of its own. No delete: a coupon an order was placed with stays, and
+ * a voucher's ledger entries hold on to it. See docs/admin.md#coupons.
  */
 class CouponManager extends Manager
 {
@@ -60,6 +62,10 @@ class CouponManager extends Manager
         $isFixed = Expr::eq(
             Expr::field('type'),
             Expr::lit(CouponType::Fixed->value)
+        );
+        $isVoucher = Expr::eq(
+            Expr::field('type'),
+            Expr::lit(CouponType::Voucher->value)
         );
 
         // dry's Create loads no row, so a Conditional on `type` never picks a
@@ -88,7 +94,23 @@ class CouponManager extends Manager
                         StringEdit::create('amount')
                             ->set_label('Amount (€)')
                             ->set_required(),
-                    ]),
+                    ])
+                    // Coupon::voucher() too leaves max_uses empty.
+                    ->add_option(
+                        CouponType::Voucher->value,
+                        self::voucherWord(),
+                        [
+                            StringEdit::create('amount')
+                                ->set_label('Amount (€)')
+                                ->set_description(
+                                    Translations::word(
+                                        'ecommerce_coupon_voucher_description',
+                                        ''
+                                    )
+                                )
+                                ->set_required(),
+                        ]
+                    ),
                 StringEdit::create('code')
                     ->set_label('Code')
                     ->set_description('Empty: one is generated.'),
@@ -109,7 +131,7 @@ class CouponManager extends Manager
                             ->set_label('Percentage')
                             ->set_required(),
                     ])
-                    ->add($isFixed, [
+                    ->add(Expr::or_($isFixed, $isVoucher), [
                         // The balance is what is left of this; changing it
                         // here would not change the balance.
                         StringEdit::create('amount')
@@ -140,6 +162,19 @@ class CouponManager extends Manager
                     ->set_foreign_key('coupon')
                     ->set_title('Redemptions'),
             ]))->set_save_button(false)
+        );
+
+        $history = VoucherHistoryManager::word('title');
+
+        $this->add_subpage(
+            (new SubPage('history', $history, [
+                InlineManager::create(new VoucherHistoryManager())
+                    ->set_foreign_key('coupon')
+                    ->set_title($history)
+                    ->set_description(VoucherHistoryManager::word('intro')),
+            ]))
+                ->set_save_button(false)
+                ->set_visible_when($isVoucher)
         );
 
         $this->header[] = $create->create_link('Add coupon');
@@ -197,14 +232,15 @@ class CouponManager extends Manager
     }
 
     /**
-     * What is left on a fixed coupon; nothing for a percentage.
+     * What is left on a fixed coupon or a voucher; nothing for a percentage.
      *
      * @param Coupon $coupon
      * @return string
      */
     public static function balance(Coupon $coupon): string
     {
-        return $coupon->type === CouponType::Fixed->value
+        return $coupon->type === CouponType::Fixed->value ||
+            $coupon->isVoucher()
             ? Money::toDecimal($coupon->getBalance())
             : '';
     }
@@ -271,7 +307,21 @@ class CouponManager extends Manager
         return [
             [CouponType::Percentage->value, 'Percentage'],
             [CouponType::Fixed->value, 'Fixed amount'],
+            [CouponType::Voucher->value, self::voucherWord()],
         ];
+    }
+
+    /**
+     * The voucher type's word, in the request's language.
+     *
+     * @return string
+     */
+    private static function voucherWord(): string
+    {
+        return Translations::word(
+            'ecommerce_coupon_type_voucher',
+            CouponType::Voucher->value
+        );
     }
 
     /**
