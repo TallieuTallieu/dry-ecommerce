@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Payment;
 
 use Tnt\Ecommerce\Contracts\PaymentGatewayInterface;
+use Tnt\Ecommerce\Contracts\ResolvesPaymentIdInterface;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Repository\PaymentEntryRepository;
@@ -15,7 +16,9 @@ use Tnt\Ecommerce\UnknownPayment;
  * ledger's attempt for the posted payment id, asks the gateway for its
  * report, and hands it to {@see PaymentLedger} under the order's lock
  * ({@see OrderLock}). Any attempt the shop ever started resolves, not only
- * the current one. The route itself is the project's to register. See
+ * the current one. An id no attempt carries is put to a gateway that
+ * translates ids ({@see ResolvesPaymentIdInterface}) before it counts as
+ * unknown. The route itself is the project's to register. See
  * docs/payment.md.
  */
 class PaymentWebhook
@@ -59,21 +62,39 @@ class PaymentWebhook
      * while the provider answers; the report is applied to the order as
      * read under the lock.
      *
+     * When no attempt carries the posted id and the gateway translates ids,
+     * the id it translates to is looked up instead, and used for the report
+     * and its entries. The gateway is not asked about an id the ledger
+     * knows.
+     *
      * @param string $paymentId The id the provider posted.
      * @return void
      *
-     * @throws UnknownPayment If no attempt carries the id — after writing
-     *                        one `unknown_payment` entry about it.
+     * @throws UnknownPayment If no attempt carries the id, nor the id it
+     *                        translates to — after writing one
+     *                        `unknown_payment` entry about the posted id.
      */
     public function handle(string $paymentId): void
     {
         $provider = $this->gateway->provider();
+        $posted = $paymentId;
         $order = $this->findOrder($provider, $paymentId);
 
-        if ($order === null) {
-            $this->ledger->unknown($provider, $paymentId);
+        if (
+            $order === null &&
+            $this->gateway instanceof ResolvesPaymentIdInterface
+        ) {
+            $paymentId = $this->gateway->attemptOf($posted);
 
-            throw UnknownPayment::id($paymentId);
+            if ($paymentId !== $posted) {
+                $order = $this->findOrder($provider, $paymentId);
+            }
+        }
+
+        if ($order === null) {
+            $this->ledger->unknown($provider, $posted);
+
+            throw UnknownPayment::id($posted);
         }
 
         $report = $this->gateway->reportOf($paymentId);

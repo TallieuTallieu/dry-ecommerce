@@ -38,6 +38,7 @@ $contracts = [
     Tnt\Ecommerce\Contracts\ReachesDeliveryInterface::class,
     Tnt\Ecommerce\Contracts\RedirectorInterface::class,
     Tnt\Ecommerce\Contracts\RefusesCouponInterface::class,
+    Tnt\Ecommerce\Contracts\ResolvesPaymentIdInterface::class,
     Tnt\Ecommerce\Contracts\ShopInterface::class,
     Tnt\Ecommerce\Contracts\StockWorkerInterface::class,
     Tnt\Ecommerce\Contracts\SupplementsPaymentInterface::class,
