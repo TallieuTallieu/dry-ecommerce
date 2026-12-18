@@ -390,8 +390,8 @@ abstract class DatabaseCartStorage implements
 
     /**
      * Discard the cart — the row and its lines, hard. The soft path is not
-     * this call: the Paid reaction soft-deletes so the order link survives as
-     * provenance. See docs/cart.md.
+     * this call: the Paid reaction and an order's edit soft-delete so the
+     * order link survives as provenance. See docs/cart.md.
      *
      * @return void
      */

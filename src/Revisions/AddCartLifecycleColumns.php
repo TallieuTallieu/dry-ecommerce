@@ -10,7 +10,7 @@ use Tnt\Dbi\TableBuilder;
 /**
  * The cart's afterlife, in four columns: `order` (the cart→order link, kept
  * for provenance), `token` (what a cookie may hold — never the row id),
- * `deleted` (soft-delete, written by the Paid reaction) and
+ * `deleted` (soft-delete, written by the Paid reaction and an edit) and
  * `fulfillment_attributes` (the visitor's answers, off the session). Sits at
  * the end of the migrator list on purpose: revisions are appended, never
  * inserted. See docs/cart.md.

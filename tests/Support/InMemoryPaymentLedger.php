@@ -123,6 +123,61 @@ final class InMemoryPaymentLedger extends PaymentLedger
     }
 
     /**
+     * What each `writeTotals()` statement wrote, in order: one per retotal.
+     *
+     * @var list<array{subtotal: mixed, reduction: mixed, tax: mixed, total: mixed, balance: mixed}>
+     */
+    public array $totalWrites = [];
+
+    /**
+     * @param Order $order
+     * @return void
+     */
+    protected function writeTotals(Order $order): void
+    {
+        $this->totalWrites[] = [
+            'subtotal' => $order->subtotal,
+            'reduction' => $order->reduction,
+            'tax' => $order->tax,
+            'total' => $order->total,
+            'balance' => $order->balance,
+        ];
+        $this->balances[$order->id ?? 'object ' . spl_object_id($order)] =
+            (int) $order->balance;
+    }
+
+    /**
+     * `ecommerce_cart`, the rows `releaseBaskets()` reaches; null for none.
+     */
+    public ?CartTable $carts = null;
+
+    /**
+     * The order each `releaseBaskets()` statement was for, in order.
+     *
+     * @var list<int|null>
+     */
+    public array $released = [];
+
+    /**
+     * The UPDATE: soft-delete every living row linked to the order, keeping
+     * the link.
+     *
+     * @param Order $order
+     * @param int $now
+     * @return void
+     */
+    protected function releaseBaskets(Order $order, int $now): void
+    {
+        $this->released[] = $order->id;
+
+        foreach ($this->carts->rows ?? [] as $row) {
+            if ($row->order === $order->id && $row->deleted === null) {
+                $row->deleted = $now;
+            }
+        }
+    }
+
+    /**
      * The compare-and-set: a row this ledger has not canceled yet reads as
      * placed — cancel() already refused a draft by its own copy.
      *

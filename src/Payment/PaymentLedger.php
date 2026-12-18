@@ -15,10 +15,12 @@ use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Discount\CouponType;
 use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
+use Tnt\Ecommerce\Contracts\TaxableInterface;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
 use Tnt\Ecommerce\Events\Order\Credited;
+use Tnt\Ecommerce\Events\Order\Edited;
 use Tnt\Ecommerce\Events\Order\MoneyReceived;
 use Tnt\Ecommerce\Events\Order\OrderEvent;
 use Tnt\Ecommerce\Events\Order\Paid;
@@ -27,16 +29,21 @@ use Tnt\Ecommerce\Events\Order\PaymentExpired;
 use Tnt\Ecommerce\Events\Order\PaymentFailed;
 use Tnt\Ecommerce\Events\Order\PaymentPartiallyRefunded;
 use Tnt\Ecommerce\Events\Order\PaymentRefunded;
+use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Model\OrderItem;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\NotCreditable;
 use Tnt\Ecommerce\NotPlaced;
+use Tnt\Ecommerce\NotRetotalable;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\PaymentUnderWay;
 
 /**
  * The one writer of the payment ledger, of `payment_status` and of `balance`
- * — and so of a cancel, which rewrites the balance.
+ * — and so of a cancel, which rewrites the balance, and of an edited
+ * order's totals, written with it ({@see retotal()}).
  * A gateway reports; this compares the report with what is written, adds only
  * what is missing, and derives the order's status and balance from the
  * entries. See docs/payment.md.
@@ -840,6 +847,126 @@ class PaymentLedger
     }
 
     /**
+     * Count an edited order's money again from its lines, as placing counted
+     * it: the subtotal, the reduction (the lines' frozen shares and what came
+     * off delivery), the tax at each line's frozen rate and at delivery's,
+     * and the total under the order's own price convention; then the
+     * balance. The totals and the balance land in one write, then the
+     * customer's basket is released ({@see releaseBaskets()}). Dispatches
+     * {@see BalanceChanged} when the balance moved, then {@see Edited}, every
+     * time. Moves no status: a paid order stays paid, and its balance says
+     * what is owed or to give back. Run it inside
+     * {@see \Tnt\Ecommerce\Order\OrderLock::run()}, after
+     * {@see Order::addLines()} or {@see OrderItem::setQuantity()}.
+     * See docs/orders.md#editing-a-placed-order.
+     *
+     * @param Order $order
+     * @return void
+     *
+     * @throws NotPlaced For a draft.
+     * @throws AlreadyCanceled If the shop canceled it.
+     * @throws PaymentUnderWay While a payment of its total is under way.
+     * @throws NotRetotalable For an order placed before its figures were
+     *                        frozen whose lines took a share or whose
+     *                        delivery is taxed, until
+     *                        ecommerce:fill-order-line-figures ran; and for
+     *                        a line placed before its rate was kept whose
+     *                        product may carry tax.
+     */
+    public function retotal(Order $order): void
+    {
+        $this->holding(function () use ($order): void {
+            $order->forgetPaymentEntries();
+            $refusal = $order->editRefusal();
+
+            if ($refusal !== null) {
+                throw $refusal;
+            }
+
+            $convention = $order->getPriceConvention();
+            $deliveryReduction = $order->getFulfillmentReduction();
+            $delivery = $order->getFulfillmentCost() - $deliveryReduction;
+            $deliveryRate = $order->getDeliveryVatPercentage();
+
+            // Before its figures were frozen: exact only where they are 0.
+            $linesTookAShare = $order->getReduction() !== $deliveryReduction;
+
+            if ($deliveryRate === null && $delivery !== 0) {
+                throw NotRetotalable::withoutFigures($order);
+            }
+
+            $subtotal = 0;
+            $reduction = $deliveryReduction;
+            $tax = $convention->taxOn($delivery, $deliveryRate ?? 0);
+
+            /** @var OrderItem $line */
+            foreach ($order->getItems() as $line) {
+                $share = $line->getReduction();
+
+                if ($share === null && $linesTookAShare) {
+                    throw NotRetotalable::withoutFigures($order);
+                }
+
+                $share ??= 0;
+                $rate = $line->getVatPercentage();
+
+                if ($rate === null && self::mayBeTaxed($line, $order)) {
+                    throw NotRetotalable::withoutRate($order);
+                }
+
+                $subtotal += $line->getPrice();
+                $reduction += $share;
+
+                if ($rate !== null) {
+                    $tax += $convention->taxOn(
+                        $line->getPrice() - $share,
+                        $rate
+                    );
+                }
+            }
+
+            $totalBefore = $order->getTotal();
+            $balanceBefore = $order->balance;
+            $total =
+                $subtotal +
+                $order->getFulfillmentCost() -
+                $reduction +
+                ($convention->addsTaxToTheTotal() ? $tax : 0);
+
+            $order->subtotal = $subtotal;
+            $order->reduction = $reduction;
+            $order->tax = $tax;
+            $order->total = $total;
+            $balance = $order->balanceFromEntries();
+            $order->balance = $balance;
+
+            $this->writeTotals($order);
+            $this->releaseBaskets($order, $this->clock->now()->getTimestamp());
+            $this->balanceMoved($order, $balanceBefore, $balance);
+            $this->hold(new Edited($order, $totalBefore, $total));
+        });
+    }
+
+    /**
+     * Whether a line without a rate could have been taxed: a line placed
+     * before line rates were kept reads as NULL like an untaxed one. Its
+     * frozen class says whether its product carries tax; a class gone since
+     * says nothing, so only an order that took no tax answers no.
+     *
+     * @param OrderItem $line
+     * @param Order $order
+     * @return bool
+     */
+    private static function mayBeTaxed(OrderItem $line, Order $order): bool
+    {
+        $class = (string) $line->item_class;
+
+        return class_exists($class)
+            ? is_a($class, TaxableInterface::class, true)
+            : $order->getTax() !== 0;
+    }
+
+    /**
      * Run a public call's writes, holding the events they dispatch, then send
      * them in the order dispatched — also when a write threw, so money
      * written never goes unannounced, and a listener never stops the writes.
@@ -1393,6 +1520,60 @@ class PaymentLedger
                 '` SET balance = ?, updated = ? WHERE id = ?',
             $balance,
             $this->clock->now()->getTimestamp(),
+            (int) $order->id
+        );
+    }
+
+    /**
+     * Write the totals {@see retotal()} counted and the balance, `updated`
+     * from the ledger's clock with them, in one statement, only while the
+     * row is placed: a copy read before a cancel puts no total back on a
+     * canceled order. Columns alone rather than save(), for the reason
+     * {@see writeBalance()} gives. A test seam like {@see write()}.
+     *
+     * @param Order $order
+     * @return void
+     */
+    protected function writeTotals(Order $order): void
+    {
+        Connection::get()->update_query(
+            'UPDATE `' .
+                Order::get_full_table_name() .
+                '` SET subtotal = ?, reduction = ?, tax = ?, total = ?,' .
+                ' balance = ?, updated = ? WHERE id = ? AND state NOT IN (?, ?, ?)',
+            $order->subtotal,
+            $order->reduction,
+            $order->tax,
+            $order->total,
+            $order->balance,
+            $this->clock->now()->getTimestamp(),
+            (int) $order->id,
+            '',
+            OrderState::Draft->value,
+            OrderState::Canceled->value
+        );
+    }
+
+    /**
+     * Release every living cart linked to the edited order: soft-delete it,
+     * as {@see \Tnt\Ecommerce\Cart\CartRelease} does at Paid, and keep its
+     * link as provenance. A soft-deleted cart is absent to the storage, so
+     * the customer's next visit starts a fresh cart, and a checkout can no
+     * longer re-place the order over the edit. In {@see retotal()}'s call, so
+     * inside the lock the edit and the release commit or roll back together.
+     * A test seam like {@see write()}.
+     *
+     * @param Order $order
+     * @param int $now The unix time for `deleted`, from the ledger's clock.
+     * @return void
+     */
+    protected function releaseBaskets(Order $order, int $now): void
+    {
+        Connection::get()->update_query(
+            'UPDATE `' .
+                CartModel::get_full_table_name() .
+                '` SET `deleted` = ? WHERE `order` = ? AND `deleted` IS NULL',
+            $now,
             (int) $order->id
         );
     }
