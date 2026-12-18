@@ -822,6 +822,15 @@ order stays as the shop left it, unpaid: cancel it, or send a pay link.
 - **Only `ecommerce_cart` is reached.** The session and cookie storages keep
   their link there; a shop's own `CartStorageInterface` that keeps it
   elsewhere unlinks it itself.
+- **Paying the edited order releases no basket.** [Paid](payment.md#paid-releases-the-cart)
+  follows the link, and there is none left: the customer's basket stays, with
+  its old lines. A shop that sends a pay link and wants the basket emptied
+  once it is paid does so itself.
+- **Re-place through the link.** The basket protects the edit only when the
+  checkout finds the order to re-place through it (`getOrderId()`, as
+  [re-placement](#re-placement) describes). A project that calls
+  `place($order)` with an order it holds some other way — a return URL, the
+  session — still re-freezes it over the edit.
 
 ## The price convention travels with the order
 
