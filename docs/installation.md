@@ -97,6 +97,7 @@ reading that leaves a shop's totals where they are.
 | `cart_lifetime`     | unset                               | Days, `int`. Set and `> 0`: the cart lives in its own cookie for that long ([cookie cart](cart.md#the-cookie-cart)), and the draft reaper measures abandonment against it. Unset: the session cart, as always. |
 | `order_reference`   | `RandomOrderReference::class`       | What `order_id` looks like. `YearlyOrderReference::class` for [yearly numbers](orders.md#yearly-numbers), or a shop's own class implementing `OrderReferenceInterface`.                                        |
 | `timezone`          | PHP's `date_default_timezone_get()` | An IANA name such as `Europe/Brussels`: the timezone a shop-day is counted in — the year of a [yearly number](orders.md#yearly-numbers) and a coupon's [last day](discounts.md#the-shipped-coupon).            |
+| `order_log`         | `false`                             | `true`: the package writes a line per order event in the [order log](order-log.md). Its table is created either way.                                                                                           |
 
 ```php
 <?php
@@ -109,6 +110,7 @@ return [
     'cart_lifetime' => 30,
     'order_reference' => \Tnt\Ecommerce\Order\YearlyOrderReference::class,
     'timezone' => 'Europe/Brussels',
+    'order_log' => true,
 ];
 ```
 
@@ -151,8 +153,8 @@ provider binds its `FrozenClock` in the container instead.
 
 ## Migrations
 
-The provider registers a migrator named `ecommerce` with thirty-nine
-revisions: fourteen create the tables below, and the others alter existing
+The provider registers a migrator named `ecommerce` with forty
+revisions: fifteen create the tables below, and the others alter existing
 tables (the frozen `fulfillment_attributes` column on
 `ecommerce_order`, the per-line `options` columns on both line tables, the
 drop of the address name columns, the nullable `customer` and the `state`
@@ -178,11 +180,13 @@ from the ledger; run `ecommerce:fill-order-balances` before migrating where it
 still holds `NULL`; its [`canceled_at`](orders.md#canceling-an-order); each
 order line's [share of the reduction and title](orders.md#order-lines), and
 the order's delivery rate and coupon percentage, added empty — run
-`ecommerce:fill-order-line-figures` after migrating). One of the fourteen creates `ecommerce_payment_entry`, the
+`ecommerce:fill-order-line-figures` after migrating). One of the fifteen creates `ecommerce_payment_entry`, the
 [payment ledger](payment.md#the-ledger); another `ecommerce_order_sequence`,
 the counter behind [yearly order numbers](orders.md#yearly-numbers), empty
-unless the shop opts in; the last two `ecommerce_coupon` and
-`ecommerce_coupon_redemption`, for [the shipped coupon](discounts.md#the-shipped-coupon):
+unless the shop opts in; two `ecommerce_coupon` and
+`ecommerce_coupon_redemption`, for [the shipped coupon](discounts.md#the-shipped-coupon); and
+`CreateOrderLogTable`, the fortieth, `ecommerce_order_log`, the
+[order log](order-log.md):
 
 ```
 ecommerce_customer          ecommerce_cart
@@ -192,6 +196,7 @@ ecommerce_order             ecommerce_stock_item
 ecommerce_order_item        ecommerce_address
 ecommerce_payment_entry     ecommerce_order_sequence
 ecommerce_coupon            ecommerce_coupon_redemption
+ecommerce_order_log
 ```
 
 ```sh
