@@ -11,7 +11,8 @@ use Tnt\Ecommerce\Model\Order;
  * Placing an order the shop canceled is refused, paid or not: the shop ended
  * it, and a new basket is a new order. Not {@see AlreadyPaid}: a caller that
  * catches that one to show a paid order's confirmation must not show it for
- * a canceled one. Paying it again is refused too ({@see toRestart()}). See
+ * a canceled one. Paying it again is refused too ({@see toRestart()}), and
+ * editing it ({@see toEdit()}). See
  * docs/orders.md#canceling-an-order.
  */
 final class AlreadyCanceled extends LogicException
@@ -53,6 +54,24 @@ final class AlreadyCanceled extends LogicException
             sprintf(
                 'Order %s cannot be paid again: the shop canceled it, so it ' .
                     'owes nothing.',
+                $reference !== '' ? $reference : '#' . ($order->id ?? '?')
+            )
+        );
+    }
+
+    /**
+     * @param Order $order The order an edit refused
+     *                     ({@see Order::editRefusal()}).
+     * @return self
+     */
+    public static function toEdit(Order $order): self
+    {
+        $reference = (string) $order->order_id;
+
+        return new self(
+            sprintf(
+                'Order %s cannot be edited: the shop canceled it. It keeps ' .
+                    'its lines and total as a statement of what was ordered.',
                 $reference !== '' ? $reference : '#' . ($order->id ?? '?')
             )
         );

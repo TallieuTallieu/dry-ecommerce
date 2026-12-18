@@ -224,9 +224,9 @@ into it with a fresh order:
     [Writing an order](payment.md#writing-an-order); a new order is inserted
     whole. Then generate `order_id` and save it, **if there is none yet** —
     a re-placed order keeps the reference the customer was quoted.
-11. Every cart line, through `Order::add()` — the frozen line total, **the
-    line's options** and its title, as the order's own copy — then its share
-    of the reduction. See [Order lines](#order-lines).
+11. Every cart line, through `Order::copyLines()` — the frozen line total,
+    **the line's options** and its title, as the order's own copy, and its
+    share of the reduction. See [Order lines](#order-lines).
 12. The cart→order link: the cart row's `order` column, through
     `CartStorageInterface::setOrderId()`. See
     [Cart](cart.md#the-cart-order-link).
@@ -341,8 +341,8 @@ Two consequences:
   `Tnt\Ecommerce\AlreadyPaid` — re-freezing would rewrite what the money
   already arrived for. A **partially** refunded order refuses for the same
   reason: most of the money is still here, so it is still an order somebody
-  paid for. A correction to a paid order is a refund and a new order, not a
-  rewrite.
+  paid for. A paid order is not re-placed; the shop
+  [edits](#editing-a-placed-order) it instead.
 - **A fully refunded order does not refuse.** All of the money went back, so
   nobody has paid for it any more and asking again is exactly what
   re-placement is for. Its earlier attempts keep their entries — money on
@@ -352,6 +352,10 @@ Two consequences:
   that maps _any_ refund to `refunded` would otherwise end an order's life
   over a goodwill gesture. See
   [the two kinds of refund](payment.md#the-two-kinds-of-refund).
+- **An edited order is not re-placed from its basket.** An
+  [edit](#editing-a-placed-order) releases the customer's basket, so a
+  checkout starts from a fresh cart. See
+  [the customer's basket](#the-customers-basket).
 
 ## The two records of the customer
 
@@ -604,7 +608,8 @@ occasionally spelling something a customer would rather not read out.
 
 ## Order lines
 
-`Order::add()` writes an `OrderItem` per cart line:
+`Order::add()` writes an `OrderItem` per cart line, and `Order::copyLines()`
+calls it for each line of the cart:
 
 ```php
 $item->quantity = $cartItem->getQuantity();
@@ -615,7 +620,7 @@ $item->options = LineOptions::canonical($cartItem->getOptions()); // or NULL
 $item->title = $buyable->getTitle(); // cut to 255 characters
 ```
 
-and `place()` then writes the line's `reduction`: its share of the order's
+and `copyLines()` writes the line's `reduction`: its share of the order's
 reduction, in cents, from the same split the cart taxed the line with
 ([the coupon reduces what is taxed](tax.md#the-coupon-reduces-what-is-taxed)).
 A line that takes no discount has a share of `0`, and so does every line of
@@ -651,8 +656,8 @@ reads the `parent` column without loading the row.
 It is written in a **second pass**, after every line has a row: the cart hands
 its lines over in whatever order it holds them, and nothing says a parent
 comes first. `Order::add()` therefore answers with the line it wrote, and
-`place()` walks the list again to join them up. A link whose parent is not on
-this order is dropped rather than half-written.
+`copyLines()` walks the list again to join them up. A link whose parent is not
+among the lines it was handed is dropped rather than half-written.
 
 ### Lines placed before the figures were frozen
 
@@ -703,6 +708,130 @@ selection itself is safe — it is frozen on the line's own `options` column —
 but a shop still pricing options through a configuration model (see
 [Options](options.md#the-configuration-model-workaround-is-obsolete--mostly))
 has the buyable-load consequences above on that model too.
+
+## Editing a placed order
+
+The shop can add lines to a placed order and set a line's quantity, then
+count its money again as placing counted it. Taking a line off is not
+covered yet. Run the whole edit inside [`OrderLock::run()`](#locking-an-order):
+
+```php
+$lock->run($order, function (Order $order) use ($ledger, $product): void {
+    $basket = \Tnt\Ecommerce\Cart\Cart::inMemory();
+    $basket->add($product, 2);
+    $order->addLines($basket->items());
+
+    foreach ($order->getItems() as $line) {
+        if ($line->id === $lineId) {
+            $line->setQuantity(3);
+        }
+    }
+
+    $ledger->retotal($order);
+});
+```
+
+- **`Order::addLines($cartItems)`** copies cart lines onto the order as
+  placing does ([Order lines](#order-lines)), parent links included, and
+  works out each new line's share (below).
+- **`OrderItem::setQuantity($quantity)`** scales the line's frozen total with
+  the quantity, rounded half away from zero. A quantity below 1 throws
+  `InvalidArgumentException`.
+- **`PaymentLedger::retotal($order)`** counts the money again from the lines:
+  the subtotal, the reduction (the lines' shares plus
+  `fulfillment_reduction`), the tax at each line's frozen rate and at the
+  frozen [delivery rate](tax.md#delivery), and the total under the order's
+  own [price convention](#the-price-convention-travels-with-the-order); then
+  the balance. One `UPDATE … SET subtotal, reduction, tax, total, balance, updated`
+  writes them, while the row is placed. Delivery stays as it was frozen: its
+  cost and its share of the reduction. An order retotaled without an edit
+  keeps every figure placing wrote.
+
+Each line's share of the reduction follows the coupon the order was placed
+with, as it froze it:
+
+| Placed with                                       | `setQuantity()`             | `addLines()`                                          |
+| ------------------------------------------------- | --------------------------- | ----------------------------------------------------- |
+| The shipped percentage coupon                     | the share scales            | the percentage of its price, if it takes the discount |
+| A fixed coupon, a shop's own coupon, or no coupon | kept, held to the new price | 0                                                     |
+
+A new line takes the discount as `Reach::takesDiscount()` answers for the
+order's coupon.
+
+An order placed before `discount_percentage` was frozen reads as placed
+without a percentage.
+
+`retotal()` moves no status and writes no ledger entry. It releases the
+[customer's basket](#the-customers-basket), then dispatches
+`BalanceChanged` when the balance moved, then `Edited`, with the total
+before and after, on every retotal it does not refuse; inside the lock they
+go out after the commit. See [Events](events.md).
+
+### A paid order
+
+A paid order may be edited. It stays paid, and its
+[balance](payment.md#the-balance) says the difference: above zero is
+[balance due](payment.md#where-the-money-stands), below zero is to give
+back. Settle it with money received, a refund or a
+[credit](payment.md#credits). The coupon was redeemed on `Paid`, for the
+reduction the order took then; an edit does not redeem it again.
+
+### When an edit is refused
+
+`$order->isEditable()` says whether the shop may edit; `editRefusal()` says
+why not, as the exception the edit throws. `addLines()`, `setQuantity()` and
+`retotal()` refuse the same orders:
+
+| Order                                                                      | Throws            |
+| -------------------------------------------------------------------------- | ----------------- |
+| A draft: its lines come from the cart when it is placed                    | `NotPlaced`       |
+| A canceled order: it keeps what was ordered                                | `AlreadyCanceled` |
+| A payment under way (`hasPaymentUnderWay()`), a top-up on a paid order too | `PaymentUnderWay` |
+
+A payment under way is for the old total: the customer could still pay it.
+[Abandon it](payment.md#abandoning-an-attempt) first.
+
+`retotal()` alone refuses an order placed before its
+[figures were frozen](#lines-placed-before-the-figures-were-frozen) where
+it needs them: a line without a share when the lines took part of the
+reduction, or no delivery rate when delivery less its share costs anything.
+It throws `NotRetotalable`, naming `ecommerce:fill-order-line-figures`. Where
+those figures are 0 the order is retotaled exactly.
+
+A line placed before 3.14.0 has no `vat_percentage` either, read the same as
+an untaxed line's, and the fill command does not fill it. `retotal()`
+refuses with `NotRetotalable` when such a line's `item_class` is a
+`TaxableInterface`, or is gone and the order took tax: its tax cannot be
+counted again. Inside the lock the lines changed before a refusal roll back
+with it.
+
+### The customer's basket
+
+An edit releases the customer's basket. `retotal()` soft-deletes every
+living cart whose [cart→order link](cart.md#the-cart-order-link) points at
+the order, as [Paid](payment.md#paid-releases-the-cart) does: `deleted` is
+set and the link stays, as provenance. It happens in the same call, so
+inside the lock the edit and the release commit or roll back together.
+
+A soft-deleted cart is absent to the storages. The customer's next visit
+starts a fresh, empty cart, linked to nothing. A checkout from it — a retry
+after a failed payment — places a new order; it cannot
+[re-place](#re-placement) the edited order over the edit. The edited order
+stays as the shop left it, unpaid: cancel it, or send a pay link.
+
+- **The customer finds an empty basket.** The old lines live on in the
+  order, not in a cart.
+- **A refused retotal releases nothing.** Nor does a rolled-back one.
+- **Paying the edited order later releases nothing more.** Paid finds the
+  basket already released, so its release is a no-op.
+- **Only `ecommerce_cart` is reached.** The session and cookie storages keep
+  their carts there; a shop's own `CartStorageInterface` that keeps them
+  elsewhere releases its basket itself.
+- **Re-place through the link.** The basket protects the edit only when the
+  checkout finds the order to re-place through it (`getOrderId()`, as
+  [re-placement](#re-placement) describes). A project that calls
+  `place($order)` with an order it holds some other way — a return URL, the
+  session — still re-freezes it over the edit.
 
 ## The price convention travels with the order
 

@@ -10,7 +10,7 @@ use Tnt\Ecommerce\Model\Order;
 /**
  * Canceling an order that was never placed is refused: a draft is a
  * half-filled form, owes nothing and has nothing to cancel, nor to pay
- * again ({@see toRestart()}). See
+ * again ({@see toRestart()}) or edit ({@see toEdit()}). See
  * docs/orders.md#canceling-an-order.
  */
 final class NotPlaced extends LogicException
@@ -46,6 +46,22 @@ final class NotPlaced extends LogicException
             sprintf(
                 'Order #%s cannot be paid again: it is a draft, never ' .
                     'placed. Place it to pay it.',
+                $order->id ?? '?'
+            )
+        );
+    }
+
+    /**
+     * @param Order $order The draft an edit refused
+     *                     ({@see Order::editRefusal()}).
+     * @return self
+     */
+    public static function toEdit(Order $order): self
+    {
+        return new self(
+            sprintf(
+                'Order #%s cannot be edited: it is a draft, never placed. ' .
+                    'Its lines come from the cart when it is placed.',
                 $order->id ?? '?'
             )
         );

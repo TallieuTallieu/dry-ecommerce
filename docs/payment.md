@@ -142,7 +142,7 @@ The order reads its entries once and remembers them, so `getNet()` and its
 siblings, `hasCapture()` and `PaymentLedger::derive()` cost one query
 between them. Every `PaymentLedger` entry point (`start()`, `apply()`,
 `credit()`, `receive()`, `abandon()`, `restart()`, `cancel()`,
-`recompute()`, `rebalance()`) first calls
+`recompute()`, `rebalance()`, `retotal()`) first calls
 `$order->forgetPaymentEntries()`, so rows another request wrote, such as a
 webhook's, still count. Outside the
 ledger the memo can be stale: a second instance of the same row in the same
@@ -192,9 +192,11 @@ leaves no attempt. It is written on its own (`UPDATE … SET balance, updated`),
 through `save()`, so a webhook's copy of the order cannot put back what staff
 changed meanwhile.
 
-**After changing an order's total, call `rebalance()`.** The ledger only
-writes when money moves, and a project that edits a placed order's lines
-changes the total without any:
+**After editing an order's lines, call `retotal()`.** It counts the totals
+again from the lines and writes them with the balance, in one statement; see
+[Editing a placed order](orders.md#editing-a-placed-order). A project that
+works its total out itself calls `rebalance()` after: the ledger only writes
+when money moves, and the total changed without any:
 
 ```php
 $order->total = $newTotal; // the project's own re-totalling
@@ -203,9 +205,9 @@ $order->saveColumns('total');
 $ledger->rebalance($order); // writes balance only
 ```
 
-`rebalance()` neither derives nor moves `payment_status`; it dispatches
+Neither derives nor moves `payment_status`. `rebalance()` dispatches
 `BalanceChanged` when the balance it wrote differs from the one the order
-held, and nothing else. A paid order whose total rose stays `paid` and owes the difference;
+held, and nothing else; `retotal()` sends `Edited` after it. A paid order whose total rose stays `paid` and owes the difference;
 whether that is a problem is the shop's call, not the status's. The next
 `recompute()` (a later report, a credit, part of the difference received)
 keeps it `paid`: once somebody paid for an order, money decides, not its
@@ -214,8 +216,8 @@ short of a raised total never reads as refunded either.
 
 `getBalance()` reads the column alone, so a label never disagrees with a
 filter. `balanceFromEntries()` works the figure out from the entries
-(`total − net`, or `0 − net` once canceled); it is what placement and
-`rebalance()` write. The column is `NOT NULL DEFAULT 0`: the revision that
+(`total − net`, or `0 − net` once canceled); it is what placement,
+`rebalance()` and `retotal()` write. The column is `NOT NULL DEFAULT 0`: the revision that
 added it filled it for every existing order from its entries. A project
 whose rows still hold `NULL` fills them **before** migrating, as the ledger
 would, with:
@@ -727,7 +729,9 @@ follows the [cart→order link](cart.md#the-cart-order-link) and
 **soft-deletes** the cart: `ecommerce_cart.deleted = time()`, found through
 `CartRepository::byOrder()`. The row survives with its order link intact, for
 provenance. Both storages treat it as absent from then on, so the payer's next
-visit starts an empty cart. The same `Paid` also redeems the order's coupon
+visit starts an empty cart. After [an edit](orders.md#the-customers-basket)
+the cart is already released, and this release is a no-op. The same `Paid`
+also redeems the order's coupon
 ([Discounts](discounts.md)).
 
 Those are the package's only reactions, and they are not listeners: the

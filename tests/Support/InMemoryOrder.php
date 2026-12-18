@@ -12,9 +12,10 @@ use Tnt\Ecommerce\Model\OrderItem;
  * An order that keeps to memory instead of a table.
  *
  * A real {@see Order} constructs and takes field values with no connection —
- * only `save()`, `writeColumns()` and `add()` reach for one — so overriding
- * those is enough
- * to run `Cart::checkout()` end to end in a unit test. Everything the method
+ * only `save()`, `writeColumns()`, the lines (`newOrderItem()`,
+ * `getItems()`, `clearItems()`) and the entries reach for one — so
+ * overriding those is enough to run `Cart::checkout()`, and an edit and its
+ * retotal, end to end in a unit test. Everything the method
  * assigns is assigned to a real `Order`, and read back off it here.
  *
  * The point of keeping this a subclass rather than a stand-in is that
@@ -55,9 +56,17 @@ final class InMemoryOrder extends Order
      * The line `add()` answered for each cart line id — what `place()`'s
      * second pass writes the parent links onto.
      *
-     * @var array<string, InMemoryOrderItem>
+     * @var array<string, OrderItem>
      */
     public array $frozen = [];
+
+    /**
+     * The order lines add() wrote, in order, until clearItems(): what
+     * getItems() reads instead of the table.
+     *
+     * @var list<InMemoryOrderItem>
+     */
+    public array $orderLines = [];
 
     /**
      * How many times `clearItems()` was called — re-placement clears before
@@ -108,12 +117,8 @@ final class InMemoryOrder extends Order
     }
 
     /**
-     * Keeps the cart line rather than copying it into an `ecommerce_order_item`
-     * row.
-     *
-     * The copying itself — price, quantity, item id and class — belongs to
-     * {@see Order::add()} and needs a connection, so what is checked here is
-     * that `checkout()` hands every line over exactly once.
+     * Keeps the cart line, and copies it through the production body onto a
+     * line that stays out of the database ({@see newOrderItem()}).
      *
      * @param CartItemInterface $cartItem
      * @return OrderItem
@@ -125,7 +130,26 @@ final class InMemoryOrder extends Order
         // place() keys its parent-link pass on what add() answers, so the
         // stand-in has to answer with a line of its own — one per call, kept
         // out of the database like everything else here.
-        return $this->frozen[$cartItem->getId()] = new InMemoryOrderItem();
+        return $this->frozen[$cartItem->getId()] = parent::add($cartItem);
+    }
+
+    /**
+     * @return OrderItem
+     */
+    protected function newOrderItem(): OrderItem
+    {
+        return $this->orderLines[] = new InMemoryOrderItem();
+    }
+
+    /**
+     * The lines as the table would hold them: what add() wrote since the
+     * last clearItems().
+     *
+     * @return list<InMemoryOrderItem>
+     */
+    public function getItems()
+    {
+        return $this->orderLines;
     }
 
     /**
@@ -138,6 +162,7 @@ final class InMemoryOrder extends Order
     {
         $this->clearCount++;
         $this->lines = [];
+        $this->orderLines = [];
     }
 
     /**
