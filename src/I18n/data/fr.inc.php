@@ -68,6 +68,7 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Terminal de paiement',
     'ecommerce_payment_method_pointofsale_card' => 'Terminal de paiement (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+    'ecommerce_payment_method_store_voucher' => 'Bon d’achat',
 
     // The ledger screen: its title, intro and column headers.
     'ecommerce_ledger_title' => 'Journal des paiements',

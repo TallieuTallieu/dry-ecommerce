@@ -584,8 +584,11 @@ the voucher, never below 0:
 with one voucher at once take turns on the row, so together they never take
 more than it holds. What it took is booked as one `captured` entry under the
 provider `voucher` (`PaymentLedger::PROVIDER_VOUCHER`), filed under its own
-reference as payment id, with the method `voucher` and the voucher in
-`coupon`; then the ledger recomputes. An entry that cannot be written puts
+reference as payment id, with the method `store_voucher`
+(`PaymentLedger::METHOD_STORE_VOUCHER`) and the voucher in `coupon`; then the
+ledger recomputes. The method is not `voucher`: that is Mollie's meal and eco
+vouchers, money that does come in, and `Order::getPaymentMethod()` and the
+ledger screen's method column don't show the provider. An entry that cannot be written puts
 the money back.
 
 **Inside your transaction.** The take is two statements, the voucher's

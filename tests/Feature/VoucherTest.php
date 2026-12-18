@@ -358,7 +358,9 @@ describe('placing', function (): void {
             $take = $ledger->written[0];
             expect($take->provider)->toBe(PaymentLedger::PROVIDER_VOUCHER);
             expect($take->getAmount())->toBe(10000);
-            expect($take->getMethod())->toBe('voucher');
+            expect($take->getMethod())->toBe(
+                PaymentLedger::METHOD_STORE_VOUCHER
+            );
             expect($take->getCouponId())->toBe((int) $voucher->id);
             expect($take->payment_id)->toBe($take->reference);
 
@@ -372,7 +374,7 @@ describe('placing', function (): void {
             expect($ledger->voucherBalances[(int) $voucher->id])->toBe(5000);
             expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
             expect($order->payment_id)->toBeNull();
-            expect($order->getPaymentMethod())->toBe('voucher');
+            expect($order->getPaymentMethod())->toBe('store_voucher');
             expect($paid->count)->toBe(1);
 
             // The existing outcome, with the voucher's report.

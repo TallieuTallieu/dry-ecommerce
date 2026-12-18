@@ -70,6 +70,7 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Betaalterminal',
     'ecommerce_payment_method_pointofsale_card' => 'Betaalterminal (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+    'ecommerce_payment_method_store_voucher' => 'Waardebon',
 
     // The ledger screen: its title, intro and column headers.
     'ecommerce_ledger_title' => 'Betalingsjournaal',

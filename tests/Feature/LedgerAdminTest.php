@@ -437,6 +437,13 @@ it(
         $entry->method = 'bancontact';
         expect(LedgerManager::method($entry))->toBe('Bancontact · Maestro');
 
+        // A voucher's take has its own word, apart from Mollie's voucher.
+        $entry->method = 'store_voucher';
+        $entry->card_label = null;
+        expect(LedgerManager::method($entry))->toBe('Store voucher');
+        $entry->method = 'voucher';
+        expect(LedgerManager::method($entry))->toBe('Voucher');
+
         // A code nobody words reads as itself.
         $entry->method = 'twint';
         $entry->card_label = null;
@@ -919,7 +926,7 @@ it('calls a voucher payment that paid the order whole paid', function (): void {
                     ...$take,
                     'kind' => EntryKind::Captured->value,
                     'amount' => 10000,
-                    'method' => 'voucher',
+                    'method' => 'store_voucher',
                 ],
                 $paid
             )
@@ -937,7 +944,7 @@ it('calls a voucher payment that paid the order whole paid', function (): void {
                     ...$take,
                     'kind' => EntryKind::Captured->value,
                     'amount' => 10000,
-                    'method' => 'voucher',
+                    'method' => 'store_voucher',
                 ],
                 $paid,
                 ledgerEntry(EntryKind::CaptureReversed, [
@@ -958,7 +965,11 @@ it('calls a voucher payment given back canceled', function (): void {
         'amount' => 3000,
     ];
     $payment = ledgerPayment(
-        [...$take, 'kind' => EntryKind::Captured->value, 'method' => 'voucher'],
+        [
+            ...$take,
+            'kind' => EntryKind::Captured->value,
+            'method' => 'store_voucher',
+        ],
         ledgerEntry(EntryKind::CaptureReversed, [
             ...$take,
             'created' => ledgerTime('08:45'),

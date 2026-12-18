@@ -37,6 +37,13 @@ class PaymentEntry extends Model
     public const PROVIDER_VOUCHER = 'voucher';
 
     /**
+     * The method a voucher's take is captured with. Not `voucher`: that is
+     * Mollie's meal and eco vouchers, money that does come in.
+     * {@see \Tnt\Ecommerce\Payment\PaymentLedger::METHOD_STORE_VOUCHER} is it.
+     */
+    public const METHOD_STORE_VOUCHER = 'store_voucher';
+
+    /**
      * @var array<string, string>
      */
     public static $special_fields = [
