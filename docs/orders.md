@@ -79,7 +79,9 @@ back until it has gone back.
 $ledger = \Tnt\Ecommerce\Facade\Shop::ledger(); // the container's PaymentLedger
 
 $ledger->cancel($order, 'Out of stock', 'Jan (admin)'); // true: this call canceled it
-$ledger->creditAsCoupon($order, $order->getToGiveBack(), 'Order canceled'); // a voucher for it
+if ($order->getToGiveBack() > 0) {
+    $ledger->creditAsCoupon($order, $order->getToGiveBack(), 'Order canceled'); // a voucher for it
+}
 
 $order->getCanceledAt(); // when, in unix time
 ```

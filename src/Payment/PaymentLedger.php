@@ -42,7 +42,6 @@ use Tnt\Ecommerce\NotRetotalable;
 use Tnt\Ecommerce\NotSupplementable;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\PaymentUnderWay;
-use Tnt\Ecommerce\Repository\DiscountCodeRepository;
 
 /**
  * The one writer of the payment ledger, of `payment_status` and of `balance`
@@ -1890,11 +1889,7 @@ class PaymentLedger
      */
     protected function withdrawVoucher(Coupon $voucher): void
     {
-        DiscountCodeRepository::create()
-            ->forCoupon(Coupon::class, (int) $voucher->id)
-            ->firstOrNull()
-            ?->delete();
-        $voucher->delete();
+        $voucher->deleteWithCode();
     }
 
     /**

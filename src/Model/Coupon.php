@@ -946,6 +946,21 @@ class Coupon extends Model implements
     }
 
     /**
+     * Delete this coupon and its code row. The code row has no foreign key
+     * to the coupon, so a plain delete() would leave the code taken.
+     *
+     * @return void
+     *
+     * @internal For {@see \Tnt\Ecommerce\Payment\PaymentLedger}, which
+     *           withdraws a voucher it just issued when its credit fails.
+     */
+    public function deleteWithCode(): void
+    {
+        $this->findCode()?->delete();
+        $this->delete();
+    }
+
+    /**
      * Delete the row a new coupon has just written, when its code could not
      * follow.
      *
