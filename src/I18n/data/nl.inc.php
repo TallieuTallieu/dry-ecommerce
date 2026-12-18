@@ -12,6 +12,7 @@ return [
     'ecommerce_provider_mollie' => 'Mollie',
     'ecommerce_provider_coupon' => 'Kortingsbon',
     'ecommerce_provider_null' => 'Geen betaalprovider',
+    'ecommerce_provider_voucher' => 'Waardebon',
 
     // Ledger entry kinds, by EntryKind. %s is the provider.
     'ecommerce_entry_kind_attempt_started' => 'Poging gestart',
@@ -25,6 +26,7 @@ return [
     'ecommerce_entry_kind_unknown_payment' => 'Onbekende betalings-id',
     'ecommerce_entry_kind_credited' => 'Gecrediteerd',
     'ecommerce_entry_kind_attempt_abandoned' => 'Poging stopgezet',
+    'ecommerce_entry_kind_capture_reversed' => 'Ontvangst teruggedraaid',
 
     // Payment statuses, by PaymentStatus.
     'ecommerce_payment_status_pending' => 'In afwachting',
@@ -68,6 +70,7 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Betaalterminal',
     'ecommerce_payment_method_pointofsale_card' => 'Betaalterminal (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+    'ecommerce_payment_method_store_voucher' => 'Waardebon',
 
     // The ledger screen: its title, intro and column headers.
     'ecommerce_ledger_title' => 'Betalingsjournaal',
@@ -107,6 +110,26 @@ return [
     'ecommerce_ledger_step_unknown_payment' => 'onbekende betalings-id',
     'ecommerce_ledger_step_credited' => 'gecrediteerd',
     'ecommerce_ledger_step_attempt_abandoned' => 'stopgezet',
+    'ecommerce_ledger_step_capture_reversed' => 'teruggegeven',
+
+    // The coupon screen's voucher type, and a voucher's History page: its
+    // title, intro, column headers and the entries that move its balance,
+    // by EntryKind.
+    'ecommerce_coupon_type_voucher' => 'Waardebon',
+    'ecommerce_coupon_voucher_description' =>
+        'Geld: hij betaalt de bestelling vanuit zijn saldo en trekt niets van het totaal af.',
+    'ecommerce_voucher_history_title' => 'Geschiedenis',
+    'ecommerce_voucher_history_singular' => 'boeking',
+    'ecommerce_voucher_history_plural' => 'boekingen',
+    'ecommerce_voucher_history_intro' =>
+        'Elke opname, teruggave en creditering, de nieuwste eerst. Het bedrag is wat ze met het saldo deed.',
+    'ecommerce_voucher_history_column_date' => 'Datum',
+    'ecommerce_voucher_history_column_order' => 'Bestelling',
+    'ecommerce_voucher_history_column_kind' => 'Beweging',
+    'ecommerce_voucher_history_column_amount' => 'Bedrag',
+    'ecommerce_voucher_history_kind_captured' => 'Opgenomen',
+    'ecommerce_voucher_history_kind_capture_reversed' => 'Teruggegeven',
+    'ecommerce_voucher_history_kind_credited' => 'Teruggestort',
 
     // The order log: a package line by OrderLogKind, %s an amount; then
     // its screen's title and column headers.

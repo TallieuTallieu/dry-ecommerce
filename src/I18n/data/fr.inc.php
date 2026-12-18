@@ -12,6 +12,7 @@ return [
     'ecommerce_provider_mollie' => 'Mollie',
     'ecommerce_provider_coupon' => 'Bon de réduction',
     'ecommerce_provider_null' => 'Aucun prestataire de paiement',
+    'ecommerce_provider_voucher' => 'Bon d’achat',
 
     // Ledger entry kinds, by EntryKind. %s is the provider.
     'ecommerce_entry_kind_attempt_started' => 'Tentative commencée',
@@ -24,6 +25,7 @@ return [
     'ecommerce_entry_kind_unknown_payment' => 'Identifiant de paiement inconnu',
     'ecommerce_entry_kind_credited' => 'Crédité',
     'ecommerce_entry_kind_attempt_abandoned' => 'Tentative abandonnée',
+    'ecommerce_entry_kind_capture_reversed' => 'Réception annulée',
 
     // Payment statuses, by PaymentStatus.
     'ecommerce_payment_status_pending' => 'En attente',
@@ -66,6 +68,7 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Terminal de paiement',
     'ecommerce_payment_method_pointofsale_card' => 'Terminal de paiement (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+    'ecommerce_payment_method_store_voucher' => 'Bon d’achat',
 
     // The ledger screen: its title, intro and column headers.
     'ecommerce_ledger_title' => 'Journal des paiements',
@@ -105,6 +108,26 @@ return [
         'identifiant de paiement inconnu',
     'ecommerce_ledger_step_credited' => 'crédité',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandonné',
+    'ecommerce_ledger_step_capture_reversed' => 'rendu',
+
+    // The coupon screen's voucher type, and a voucher's History page: its
+    // title, intro, column headers and the entries that move its balance,
+    // by EntryKind.
+    'ecommerce_coupon_type_voucher' => 'Bon d’achat',
+    'ecommerce_coupon_voucher_description' =>
+        'De l’argent : il paie la commande sur son solde et ne déduit rien du total.',
+    'ecommerce_voucher_history_title' => 'Historique',
+    'ecommerce_voucher_history_singular' => 'écriture',
+    'ecommerce_voucher_history_plural' => 'écritures',
+    'ecommerce_voucher_history_intro' =>
+        'Chaque utilisation, restitution et crédit, le plus récent d’abord. Le montant est son effet sur le solde.',
+    'ecommerce_voucher_history_column_date' => 'Date',
+    'ecommerce_voucher_history_column_order' => 'Commande',
+    'ecommerce_voucher_history_column_kind' => 'Mouvement',
+    'ecommerce_voucher_history_column_amount' => 'Montant',
+    'ecommerce_voucher_history_kind_captured' => 'Utilisé',
+    'ecommerce_voucher_history_kind_capture_reversed' => 'Rendu',
+    'ecommerce_voucher_history_kind_credited' => 'Recrédité',
 
     // The order log: a package line by OrderLogKind, %s an amount; then
     // its screen's title and column headers.

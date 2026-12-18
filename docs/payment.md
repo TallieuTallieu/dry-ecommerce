@@ -41,8 +41,9 @@ whatever it needs.
 >
 > It is the shipped dummy gateway. It behaves exactly like a real gateway whose
 > every payment succeeds on the spot, minus the money. `pay()` answers
-> `PaymentSettled` with a capture of the order total, under a payment id it
-> mints per placement. The ledger records it and the order reads `paid`.
+> `PaymentSettled` with a capture of what the order still owes
+> (`getOutstanding()`: the total, less what a [voucher](#vouchers) paid),
+> under a payment id it mints per placement. The ledger records it and the order reads `paid`.
 > `Paid` fires, single-use coupons are redeemed, and no money moves. Nothing
 > anywhere warns about it.
 >
@@ -64,7 +65,8 @@ whatever it needs.
 | `PaymentRefused(?$paymentId)`               | The provider would not create the payment.               | With an id: `attempt_started` plus `status_reported: failed`. Without one: no entry (there is no attempt to file it under), and the column reads `failed` on its own. No redirect either way. |
 
 A refused order ends up `failed`, dispatches `PaymentFailed` and stays
-[re-placeable](orders.md#re-placement), with the basket still standing. One
+[re-placeable](orders.md#re-placement), with the basket still standing; what a
+[voucher](#vouchers) paid toward it goes back, with an id or without. One
 exception: if an earlier attempt already captured money, the money decides the
 status, exactly as it does everywhere else.
 
@@ -84,17 +86,18 @@ ask.
 | `order`      | The order. Empty only on an `unknown_payment` entry.                    |
 | `provider`   | `PaymentInterface::provider()`.                                         |
 | `payment_id` | The provider's id for the attempt.                                      |
-| `kind`       | One of the ten kinds below (`EntryKind`).                               |
+| `kind`       | One of the eleven kinds below (`EntryKind`).                            |
 | `status`     | The reported status, on a `status_reported` entry.                      |
 | `amount`     | Cents, zero or more, on a money entry. The kind says which way it went. |
 | `reference`  | The provider's own id for a money movement.                             |
 | `method`     | How the money was paid, on a `captured` entry. See below.               |
 | `card_label` | The card's brand, on a `captured` entry whose provider named one.       |
+| `coupon`     | The voucher, on a `voucher` entry. See [Vouchers](#vouchers).           |
 
 | Kind                  | Written when                                                                                                                                         |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `attempt_started`     | `pay()` answered with a payment id. The first entry of every attempt.                                                                                |
-| `status_reported`     | A report's status differs from that attempt's last reported status.                                                                                  |
+| `status_reported`     | A report's status differs from that attempt's last reported status, or a [voucher's take](#vouchers) paid the order whole.                           |
 | `captured`            | Money arrived.                                                                                                                                       |
 | `refunded`            | Money went back.                                                                                                                                     |
 | `refund_reversed`     | A refund was undone.                                                                                                                                 |
@@ -103,6 +106,7 @@ ask.
 | `credited`            | Money went back other than by a refund. See [Credits](#credits).                                                                                     |
 | `unknown_payment`     | A webhook named a payment id no attempt carries.                                                                                                     |
 | `attempt_abandoned`   | The shop ended the payment under way, a top-up included, where the provider said nothing of it. See [Abandoning an attempt](#abandoning-an-attempt). |
+| `capture_reversed`    | A capture was undone: a voucher's take given back. Every reader takes the capture as never made. See [Vouchers](#vouchers).                          |
 
 **An attempt** is the set of entries sharing a `payment_id`. There is no
 attempts table. `ecommerce_order.payment_id` stays as the pointer to the
@@ -117,10 +121,10 @@ when the status changed, so a replayed report writes no status either. A
 pending report on a fresh attempt is no change, because an attempt starts out
 pending.
 
-**A reversal needs its counterpart.** A `refund_reversed` or
-`chargeback_reversed` entry is written only if the `refunded` or `chargeback`
-with the same provider and reference is already in the ledger, or arrives in
-the same report.
+**A reversal needs its counterpart.** A `refund_reversed`,
+`chargeback_reversed` or `capture_reversed` entry is written only if the
+`refunded`, `chargeback` or `captured` with the same provider and reference
+is already in the ledger, or arrives in the same report.
 
 **Unknown ids are recorded.** A webhook about a payment id no attempt carries
 writes one `unknown_payment` entry, with no order, and then still throws
@@ -130,7 +134,7 @@ The order answers its money from the entries. See
 [Orders](orders.md#money-received):
 
 ```php
-$order->getPaid(); // Σ captured
+$order->getPaid(); // Σ captured, less the captures reversed
 $order->getReturned(); // Σ refunded − Σ refund_reversed + Σ chargeback − Σ chargeback_reversed
 $order->getCredited(); // Σ credited
 $order->getNet(); // paid − returned − credited
@@ -326,8 +330,9 @@ arrived. `moneyArrived()` is true for `paid`, `partially_refunded` and
 ## Translating the package's words
 
 Every payment word the package shows (a status, a position, a ledger entry's
-kind, a provider, a payment method, and the
-[Ledger screen](admin.md#the-ledger)'s own) reads through one chain of dry
+kind, a provider, a payment method, the
+[Ledger screen](admin.md#the-ledger)'s own, and the
+[coupon screen](admin.md#coupons)'s voucher words) reads through one chain of dry
 translators, in the request's language (`Response::$language`):
 
 1. the project's `app/i18n/<language>.inc.php`,
@@ -344,24 +349,27 @@ The language is whatever the request set. dry defaults to `nl`; a project
 whose admin reads English sets `\dry\http\Response::$language = 'en';` in its
 `app/configuration/admin.inc.php`.
 
-| Key                                      | Words                                                                                 |
-| ---------------------------------------- | ------------------------------------------------------------------------------------- |
-| `ecommerce_payment_status_<status>`      | a [payment status](#where-the-money-stands): `paid`                                   |
-| `ecommerce_payment_position_<position>`  | a payment position: `balance_due`                                                     |
-| `ecommerce_entry_kind_<kind>`            | a ledger entry's kind: `captured` reads "Received"                                    |
-| `ecommerce_provider_<provider>`          | a provider, as `PaymentInterface::provider()` names it                                |
-| `ecommerce_payment_method_<method>`      | a payment method, by the provider's code: `bancontact`                                |
-| `ecommerce_payment_method_<method>_card` | the method with a card's brand, `%s`: "Terminal (%s)"                                 |
-| `ecommerce_payment_outcome_<outcome>`    | a payment's outcome on the Ledger: `pending` reads "Waiting"; also `received`, `open` |
-| `ecommerce_ledger_step_<kind>`           | an entry as a step of the Ledger's timeline: `captured` reads "received"              |
-| `ecommerce_ledger_<word>`                | the Ledger's `title`, `intro`, `singular`, `plural` and `column_<column>` headers     |
-| `ecommerce_order_log_<kind>`             | an [order log](order-log.md#its-words) line, and its screen's own words               |
+| Key                                      | Words                                                                                              |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `ecommerce_payment_status_<status>`      | a [payment status](#where-the-money-stands): `paid`                                                |
+| `ecommerce_payment_position_<position>`  | a payment position: `balance_due`                                                                  |
+| `ecommerce_entry_kind_<kind>`            | a ledger entry's kind: `captured` reads "Received"                                                 |
+| `ecommerce_provider_<provider>`          | a provider, as `PaymentInterface::provider()` names it                                             |
+| `ecommerce_payment_method_<method>`      | a payment method, by the provider's code: `bancontact`                                             |
+| `ecommerce_payment_method_<method>_card` | the method with a card's brand, `%s`: "Terminal (%s)"                                              |
+| `ecommerce_payment_outcome_<outcome>`    | a payment's outcome on the Ledger: `pending` reads "Waiting"; also `received`, `open`              |
+| `ecommerce_ledger_step_<kind>`           | an entry as a step of the Ledger's timeline: `captured` reads "received"                           |
+| `ecommerce_ledger_<word>`                | the Ledger's `title`, `intro`, `singular`, `plural` and `column_<column>` headers                  |
+| `ecommerce_coupon_type_voucher`          | the voucher type on the [coupon screen](admin.md#coupons)                                          |
+| `ecommerce_coupon_voucher_description`   | the line under a new voucher's amount                                                              |
+| `ecommerce_voucher_history_<word>`       | a voucher's History page: `title`, `singular`, `plural`, `intro`, `column_<column>`, `kind_<kind>` |
+| `ecommerce_order_log_<kind>`             | an [order log](order-log.md#its-words) line, and its screen's own words                            |
 
 `ecommerce_entry_kind_status_reported` takes the provider for its `%s`
 ("%s reported", then the status after a colon). A method without a `_card`
 word reads its word, a middle dot and the brand: "Bancontact · Maestro". The
-package words the providers `manual`, `mollie`, `coupon` and `null`, the
-methods `free` and `cash`, and Mollie's common methods (`applepay`,
+package words the providers `manual`, `mollie`, `coupon`, `voucher` and `null`, the
+methods `free`, `cash` and `store_voucher` (a voucher's take), and Mollie's common methods (`applepay`,
 `bancontact`, `banktransfer`, `belfius`, `creditcard`, `directdebit`,
 `giftcard`, `googlepay`, `ideal`, `kbc`, `klarna`, `payconiq`, `paypal`,
 `pointofsale`, `voucher`).
@@ -425,6 +433,9 @@ $ledger->credit($order, 10000, 'coupon', $code); // balance 0
   comes next.
 - **Every write keeps the rule.** `recompute()` and `rebalance()` both write
   `0 − net` for a canceled order, so a later report or credit lands on it.
+- **A voucher.** Nobody paid for the order: the cancel gives its takes back
+  itself. Somebody did: put a take back on its voucher with
+  [`creditVoucher()`](#a-canceled-order-with-a-voucher).
 - **Lists.** Every position other than Canceled leaves canceled orders out.
   `toGiveBack()` reads the balance alone, so it lists the canceled orders
   still holding money; `withPaymentPosition(Canceled)` narrows to them. See
@@ -481,6 +492,11 @@ $outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettle
   meanwhile, that lands as paid and `restart()` throws `AlreadyPaid`. Its
   events go out before `pay()` is called: a listener that throws on them
   stops `restart()` there.
+- **A voucher's take goes back, and is not taken again.** What a
+  [voucher](#vouchers) paid toward the last attempt went back when it came
+  to nothing, or goes back as the live attempt is abandoned, and `pay()`
+  then charges the whole outstanding. A customer who wants the voucher used
+  goes back through the basket: re-placing takes from it anew.
 - **Then as a placement.** `payment_id` is cleared and the status derived
   without a current attempt, `pay()` is called and its outcome recorded
   through `start()`. A refused attempt reads `failed` and dispatches
@@ -562,6 +578,134 @@ $inTestMode = $gateway instanceof TestModeInterface && $gateway->isTestMode();
   implement it: it moves no money either, but it is no provider's test
   environment. A shop that counts its orders as tests says so itself.
 
+## Vouchers
+
+A [voucher](discounts.md#vouchers) is money, so it pays the order through
+the ledger rather than coming off its total. `Cart::place()` hands the
+basket's voucher to `PaymentLedger::takeVoucher()` after `Created` and
+before `pay()`:
+
+```php
+$ledger->takeVoucher($order, $voucher); // PaymentReport of what it paid, or null
+$ledger->giveBackVouchers($order, $paymentId); // what it paid toward that attempt goes back
+```
+
+**The take.** One statement takes `min(balance, what the order owes)` off
+the voucher, never below 0:
+`balance = balance - LAST_INSERT_ID(LEAST(balance, ?))`. Two orders paying
+with one voucher at once take turns on the row, so together they never take
+more than it holds. What it took is booked as one `captured` entry under the
+provider `voucher` (`PaymentLedger::PROVIDER_VOUCHER`), filed under its own
+reference as payment id, with the method `store_voucher`
+(`PaymentLedger::METHOD_STORE_VOUCHER`) and the voucher in `coupon`; then the
+ledger recomputes. The method is not `voucher`: that is Mollie's meal and eco
+vouchers, money that does come in, and `Order::getPaymentMethod()` and the
+ledger screen's method column don't show the provider. An entry that cannot be written puts
+the money back.
+
+**Inside your transaction.** The take is two statements, the voucher's
+`UPDATE` and the entry's `INSERT`. Run `place()` with a voucher inside your
+own transaction, as you do for [placing with a coupon](discounts.md#the-quote-is-honoured):
+a crash between the two then leaves neither, where on their own it could
+leave the voucher's balance lowered with no entry to say where it went. The
+package cannot open one: dry's `start_transaction()` would commit yours,
+and `OrderLock::run()` throws inside one. Your transaction holds the
+voucher's row until it commits, so a second order paying with the same
+voucher waits for the first. The `coupon` column, indexed with `id`, lets a
+shop check a voucher against its entries: its `value`, less its takes, plus
+its give-backs and its [credits](#a-canceled-order-with-a-voucher), is its
+`balance`.
+
+| The voucher covers          | Placing                                                                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the whole order             | Skips `pay()` and `start()`: no attempt. The take reports its payment `paid`; the order reads `paid` and `Paid` fires; placing answers `PaymentSettled` with the take's report. |
+| part of it                  | `pay()` charges what is still due, `getOutstanding()`. The order reads `pending` until the gateway's money arrives.                                                             |
+| nothing (empty, no voucher) | As without one.                                                                                                                                                                 |
+
+**The give-back.** A take goes back with a `capture_reversed` entry under its
+reference, which every reader takes as the capture never made: `getPaid()`,
+`hasCapture()`, `getPaymentMethod()` and the rest, and the
+[Ledger](admin.md#the-ledger). The entry is written first, and only the call
+that wrote it puts the money back on the voucher, so the table's UNIQUE
+(`provider`, `kind`, `reference`) gives a take back once, however many
+requests try. `giveBackVouchers($order, $paymentId)` gives back the takes
+paired with that attempt: those booked after the attempt before it started.
+Without a payment id, those after the last attempt started. On an order
+nobody has paid for, a take goes back by itself, in the same call that
+ends its payment, so the order owes its whole total again:
+
+- when `pay()` throws, before the exception leaves `place()`;
+- when the gateway refuses, with a payment id or without one (`start()`);
+- when the attempt it was taken for comes to nothing: a report says
+  `failed`, `expired` or `canceled` (`apply()`, a webhook's included);
+- when [abandoning](#abandoning-an-attempt) ends that attempt without
+  money: abandoned, or withdrawn by the gateway;
+- when the shop [cancels](#a-canceled-order) the order: only the call that
+  canceled it gives back, every take that stands.
+
+An order somebody paid for keeps its take: paid meanwhile, by the gateway or
+[outside it](#money-outside-the-gateway), the voucher paid its part. A take
+that paid the order whole belongs to no attempt: a top-up that comes to
+nothing leaves it standing.
+
+**Re-placing.** While its payment is under way, a voucher's take does not
+stop a [re-placement](orders.md#re-placement): `isRePlaceable()` leaves it
+out then. Re-placing abandons that payment first, which gives the voucher
+back, then freezes the order again and takes from the basket's voucher
+anew. Back from the gateway, before re-placing, the cart counts that take
+as the voucher's own: it shows the voucher, `getVoucherPayment()` and
+`getAmountDue()` as before placing, so re-placing charges the same. An
+order paid by a voucher alone has no payment under way, and is not
+re-placeable.
+
+**Paid whole.** A take that covers the order also writes a
+`status_reported` `paid` under its reference, the voucher's own report.
+`Order::isPaidByVoucher()` reads it: somebody paid for that order, so it
+stays `paid` once its total is raised, through a credit, a recompute or a
+[top-up](#deriving-the-status), and stays not re-placeable. A partial take
+reports nothing, so the gateway's attempt decides until its money arrives.
+Given back, the take no longer counts, its report with it.
+
+**Paying again.** [`restart()`](#paying-again) finds the take given back
+already, or abandons the payment under way and so gives it back, but does
+not take again: its `pay()` charges the whole outstanding. The voucher pays
+again only through the basket, by re-placing.
+
+### A canceled order with a voucher
+
+A canceled order nobody paid for gets its voucher back from `cancel()`
+itself (above). One somebody paid for keeps its takes: the money is to give
+back like any other. To put a take back on the same voucher, credit it:
+
+```php
+$ledger->cancel($order);
+$take = $order->getFirstCapture(); // a voucher's take: isVoucherTake()
+$ledger->creditVoucher($order, $take->reference); // true; the voucher has it back
+```
+
+`creditVoucher(Order $order, string $reference): bool` writes one
+`credited` entry under the provider `voucher`, with the take's reference,
+amount and coupon, then puts the money back on the voucher and recomputes.
+It lowers net and the balance like any [credit](#credits), dispatches
+`Credited`, and leaves the status `paid`.
+
+- **Canceled orders only.** Any other throws `Tnt\Ecommerce\NotCreditable`.
+- **The whole take.** It credits what the take paid, all of it. A take given
+  back already, or a reference no take of the order carries, throws. Part
+  of it, or a new code, is a [`credit()`](#credits) of your own.
+- **No more than was kept.** It throws when the order's net is below the
+  take: money already refunded or credited would go back twice.
+- **Once.** The entry is written first, unique on (`voucher`, `credited`,
+  the take's reference), and only the call that wrote it puts the money
+  back; crediting again answers `false`. A take credited back is never
+  given back as well.
+- **A row of its own.** Filed under a payment id of its own (`voucher_…`),
+  so the [Ledger](admin.md#the-ledger) shows a **Credited** row beside the
+  take's.
+
+Run it, as the cancel, inside [`OrderLock::run()`](orders.md#locking-an-order):
+two takes credited at once could each pass the net test alone.
+
 ## Money outside the gateway
 
 Money the shop took itself, at the counter or by bank transfer, is recorded
@@ -634,7 +778,7 @@ row that matches decides:
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | A capture, and net ≥ the order's total                                                                                                             | `paid`                                                                                     |
 | A current attempt that captured nothing of its own, and nobody has paid for the order: no capture, or money captured and every cent of it returned | `canceled` once it was abandoned, else that attempt's last reported status, else `pending` |
-| Otherwise money decides: nothing captured                                                                                                          | `pending`                                                                                  |
+| Otherwise money decides: nothing captured, or a voucher's partial take alone                                                                       | `pending`                                                                                  |
 | ...paid > 0 and paid − returned ≤ 0                                                                                                                | `refunded`                                                                                 |
 | ...returned > 0                                                                                                                                    | `partially_refunded`                                                                       |
 | ...anything else                                                                                                                                   | `paid`                                                                                     |
@@ -647,9 +791,14 @@ that is re-placed reads `pending` (or whatever its new attempt reports). Once
 it pays again it reads `paid`, not `partially_refunded`, because net covers
 the total.
 
-"Nobody has paid for it" is `Order::isPaidFor()` answering false, the same
-money test [re-placement](orders.md#re-placement) reads: paid less returned,
-not net, so a credit never makes an order unpaid. Once somebody has paid,
+"Nobody has paid for it" is the money test
+[re-placement](orders.md#re-placement) reads, `Order::isPaidFor()`: paid
+less returned, not net, so a credit never makes an order unpaid. Here it
+leaves out a [voucher's](#vouchers) takes: voucher money short of the total
+is no payment, before the gateway's attempt starts and while it runs, so it
+never reads `paid` on its own, nor dispatches `Paid`. A take that paid the
+order whole reported it `paid`, and counts (`Order::isPaidByVoucher()`).
+Once somebody has paid,
 money decides whatever the current attempt says. An order paid around its
 attempt (the link expired, the customer paid cash) whose total is then
 raised stays `paid` when a later report, a credit or part of the difference
@@ -768,9 +917,12 @@ public function provider(): string
 
 public function pay(OrderInterface $order): PaymentOutcome
 {
+    // Only the package's Order can hold a voucher's take: any other owes its total.
+    $due = $order instanceof Order ? $order->getOutstanding() : $order->getTotal();
+
     try {
         $payment = $this->provider->createPayment([
-            'amount' => Money::toDecimal($order->getTotal()), // cents -> '12.50'
+            'amount' => Money::toDecimal($due), // cents -> '12.50'
             // description, return URL, webhook URL: yours, from config
         ]);
     } catch (ProviderRejected $e) {
@@ -785,6 +937,11 @@ public function pay(OrderInterface $order): PaymentOutcome
   points `payment_id` at it and sends the visitor. A re-placement calls
   `pay()` again, and the new attempt becomes current while the old one's
   entries stay.
+- **Charge what is still due.** `getOutstanding()`, not `getTotal()`: a
+  [voucher](#vouchers) may have paid part of the order before `pay()`.
+  `getOutstanding()` is on the package's `Order`, not on `OrderInterface`.
+  Only that model can hold a voucher's take, so an order of another class
+  owes its total, as `NullPayment` charges it.
 - **Amounts come from `Money::toDecimal()`.** The order's money is integer
   cents, and providers want `'12.50'` strings. Do not divide by 100.
 - **A refusal is an outcome.** Swallowing it would leave the order pending

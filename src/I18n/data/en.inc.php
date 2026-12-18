@@ -13,6 +13,7 @@ return [
     'ecommerce_provider_mollie' => 'Mollie',
     'ecommerce_provider_coupon' => 'Coupon',
     'ecommerce_provider_null' => 'No payment provider',
+    'ecommerce_provider_voucher' => 'Voucher',
 
     // Ledger entry kinds, by EntryKind. %s is the provider.
     'ecommerce_entry_kind_attempt_started' => 'Attempt started',
@@ -25,6 +26,7 @@ return [
     'ecommerce_entry_kind_unknown_payment' => 'Unknown payment id',
     'ecommerce_entry_kind_credited' => 'Credited',
     'ecommerce_entry_kind_attempt_abandoned' => 'Attempt abandoned',
+    'ecommerce_entry_kind_capture_reversed' => 'Receipt reversed',
 
     // Payment statuses, by PaymentStatus.
     'ecommerce_payment_status_pending' => 'Pending',
@@ -66,6 +68,7 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Terminal',
     'ecommerce_payment_method_pointofsale_card' => 'Terminal (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+    'ecommerce_payment_method_store_voucher' => 'Store voucher',
 
     // The ledger screen: its title, intro and column headers.
     'ecommerce_ledger_title' => 'Ledger',
@@ -104,6 +107,26 @@ return [
     'ecommerce_ledger_step_unknown_payment' => 'unknown payment id',
     'ecommerce_ledger_step_credited' => 'credited',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandoned',
+    'ecommerce_ledger_step_capture_reversed' => 'given back',
+
+    // The coupon screen's voucher type, and a voucher's History page: its
+    // title, intro, column headers and the entries that move its balance,
+    // by EntryKind.
+    'ecommerce_coupon_type_voucher' => 'Voucher',
+    'ecommerce_coupon_voucher_description' =>
+        'Money: it pays the order from its balance and takes nothing off the total.',
+    'ecommerce_voucher_history_title' => 'History',
+    'ecommerce_voucher_history_singular' => 'entry',
+    'ecommerce_voucher_history_plural' => 'entries',
+    'ecommerce_voucher_history_intro' =>
+        'Every take, give-back and credit, newest first. The amount is what it did to the balance.',
+    'ecommerce_voucher_history_column_date' => 'Date',
+    'ecommerce_voucher_history_column_order' => 'Order',
+    'ecommerce_voucher_history_column_kind' => 'Movement',
+    'ecommerce_voucher_history_column_amount' => 'Amount',
+    'ecommerce_voucher_history_kind_captured' => 'Taken',
+    'ecommerce_voucher_history_kind_capture_reversed' => 'Given back',
+    'ecommerce_voucher_history_kind_credited' => 'Credited back',
 
     // The order log: a package line by OrderLogKind, %s an amount; then
     // its screen's title and column headers.

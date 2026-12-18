@@ -437,6 +437,13 @@ it(
         $entry->method = 'bancontact';
         expect(LedgerManager::method($entry))->toBe('Bancontact · Maestro');
 
+        // A voucher's take has its own word, apart from Mollie's voucher.
+        $entry->method = 'store_voucher';
+        $entry->card_label = null;
+        expect(LedgerManager::method($entry))->toBe('Store voucher');
+        $entry->method = 'voucher';
+        expect(LedgerManager::method($entry))->toBe('Voucher');
+
         // A code nobody words reads as itself.
         $entry->method = 'twint';
         $entry->card_label = null;
@@ -899,6 +906,82 @@ it('calls an attempt the shop abandoned canceled', function (
         ]),
     ],
 ]);
+
+it('calls a voucher payment that paid the order whole paid', function (): void {
+    $take = [
+        'provider' => 'voucher',
+        'payment_id' => 'voucher_1',
+        'reference' => 'voucher_1',
+    ];
+    $paid = ledgerEntry(EntryKind::StatusReported, [
+        ...$take,
+        'status' => 'paid',
+        'created' => ledgerTime('08:37'),
+    ]);
+
+    expect(
+        ledgerRow(
+            ledgerPayment(
+                [
+                    ...$take,
+                    'kind' => EntryKind::Captured->value,
+                    'amount' => 10000,
+                    'method' => 'store_voucher',
+                ],
+                $paid
+            )
+        )
+    )->toMatchArray([
+        'status' => 'Paid',
+        'status__style' => StringView::STYLE_LABEL_SUCCESS,
+    ]);
+
+    // Given back, it reads canceled all the same.
+    expect(
+        ledgerRow(
+            ledgerPayment(
+                [
+                    ...$take,
+                    'kind' => EntryKind::Captured->value,
+                    'amount' => 10000,
+                    'method' => 'store_voucher',
+                ],
+                $paid,
+                ledgerEntry(EntryKind::CaptureReversed, [
+                    ...$take,
+                    'amount' => 10000,
+                    'created' => ledgerTime('08:45'),
+                ])
+            )
+        )
+    )->toMatchArray(['status' => 'Canceled']);
+});
+
+it('calls a voucher payment given back canceled', function (): void {
+    $take = [
+        'provider' => 'voucher',
+        'payment_id' => 'voucher_1',
+        'reference' => 'voucher_1',
+        'amount' => 3000,
+    ];
+    $payment = ledgerPayment(
+        [
+            ...$take,
+            'kind' => EntryKind::Captured->value,
+            'method' => 'store_voucher',
+        ],
+        ledgerEntry(EntryKind::CaptureReversed, [
+            ...$take,
+            'created' => ledgerTime('08:45'),
+        ])
+    );
+
+    expect(ledgerRow($payment))->toMatchArray([
+        'status' => 'Canceled',
+        'status__style' => StringView::STYLE_LABEL_DISABLED,
+        'amount' => '—',
+    ]);
+});
 
 it(
     'reads an abandoned attempt that money came in on by the usual rule',

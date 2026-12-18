@@ -11,9 +11,10 @@ use Tnt\Ecommerce\Model\Order;
 /**
  * The real cart, checking out into an {@see InMemoryOrder}.
  *
- * The whole of the test seam: one overridden method, the same shape as
- * {@see CapturesRevisionSql} uses to read a revision's SQL without running it.
- * Everything else about the cart — its storage, its totals, its coupon and
+ * The whole of the test seam: two overridden methods, the same shape as
+ * {@see CapturesRevisionSql} uses to read a revision's SQL without running it
+ * — the order it checks out into, and that order again as the cart's linked
+ * one. Everything else about the cart — its storage, its totals, its coupon and
  * fulfillment handling, the body of `checkout()` — is the production code.
  */
 final class InMemoryOrderCart extends Cart
@@ -50,5 +51,16 @@ final class InMemoryOrderCart extends Cart
     protected function newOrder(): Order
     {
         return $this->order = new InMemoryOrder();
+    }
+
+    /**
+     * @param int $id
+     * @return Order|null
+     */
+    protected function linkedOrder(int $id): ?Order
+    {
+        return $this->order !== null && (int) $this->order->id === $id
+            ? $this->order
+            : null;
     }
 }

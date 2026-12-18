@@ -5,6 +5,7 @@ namespace Tnt\Ecommerce\Cart;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
 use Tnt\Ecommerce\Contracts\CartStorageInterface;
+use Tnt\Ecommerce\Contracts\HoldsVoucherInterface;
 use Tnt\Ecommerce\Model\DiscountCode;
 
 /**
@@ -12,7 +13,7 @@ use Tnt\Ecommerce\Model\DiscountCode;
  * exercise its checkout code without a session or a database. Per-instance and
  * forgetful; not a substitute for {@see SessionCartStorage} in a running shop.
  */
-class InMemoryCartStorage implements CartStorageInterface
+class InMemoryCartStorage implements CartStorageInterface, HoldsVoucherInterface
 {
     /**
      * Lines, keyed by buyable plus canonical options plus variant — the same
@@ -31,6 +32,8 @@ class InMemoryCartStorage implements CartStorageInterface
     private string|int|null $fulfillmentId = null;
 
     private ?DiscountCode $discount = null;
+
+    private ?DiscountCode $voucher = null;
 
     private ?int $orderId = null;
 
@@ -288,6 +291,7 @@ class InMemoryCartStorage implements CartStorageInterface
         $this->items = [];
         $this->fulfillmentId = null;
         $this->discount = null;
+        $this->voucher = null;
         $this->orderId = null;
         $this->fulfillmentAttributes = [];
     }
@@ -324,6 +328,23 @@ class InMemoryCartStorage implements CartStorageInterface
     public function setDiscount(?DiscountCode $discount): void
     {
         $this->discount = $discount;
+    }
+
+    /**
+     * @return DiscountCode|null
+     */
+    public function getVoucher(): ?DiscountCode
+    {
+        return $this->voucher;
+    }
+
+    /**
+     * @param DiscountCode|null $voucher
+     * @return void
+     */
+    public function setVoucher(?DiscountCode $voucher): void
+    {
+        $this->voucher = $voucher;
     }
 
     /**

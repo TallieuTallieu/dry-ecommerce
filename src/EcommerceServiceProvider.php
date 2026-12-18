@@ -47,6 +47,7 @@ use Tnt\Ecommerce\Revisions\AddBalanceToOrderTable;
 use Tnt\Ecommerce\Revisions\AddBoxToAddresses;
 use Tnt\Ecommerce\Revisions\AddCanceledAtToOrderTable;
 use Tnt\Ecommerce\Revisions\AddCartLifecycleColumns;
+use Tnt\Ecommerce\Revisions\AddCouponToPaymentEntry;
 use Tnt\Ecommerce\Revisions\AddDeliveryVatAndDiscountPercentageToOrderTable;
 use Tnt\Ecommerce\Revisions\AddFulfillmentAttributesToOrderTable;
 use Tnt\Ecommerce\Revisions\AddFulfillmentReductionToOrderTable;
@@ -61,6 +62,7 @@ use Tnt\Ecommerce\Revisions\AddReductionAndTitleToOrderItemTable;
 use Tnt\Ecommerce\Revisions\AddUuidToOrderTable;
 use Tnt\Ecommerce\Revisions\AddVariantToLineTables;
 use Tnt\Ecommerce\Revisions\AddVatPercentageToOrderItem;
+use Tnt\Ecommerce\Revisions\AddVoucherToCartTable;
 use Tnt\Ecommerce\Revisions\CreateAddressTable;
 use Tnt\Ecommerce\Revisions\CreateCartItemTable;
 use Tnt\Ecommerce\Revisions\CreateCartTable;
@@ -149,6 +151,8 @@ class EcommerceServiceProvider extends ServiceProvider
                 AddReductionAndTitleToOrderItemTable::class,
                 AddDeliveryVatAndDiscountPercentageToOrderTable::class,
                 CreateOrderLogTable::class,
+                AddVoucherToCartTable::class,
+                AddCouponToPaymentEntry::class,
             ]);
 
             /** @var MigrationManager $manager */

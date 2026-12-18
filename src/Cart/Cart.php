@@ -3,7 +3,10 @@
 namespace Tnt\Ecommerce\Cart;
 
 use Closure;
+use dry\db\FetchException;
+use LogicException;
 use Psr\Clock\ClockInterface;
+use Throwable;
 use Tnt\Ecommerce\AlreadyCanceled;
 use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Clock\HeldClock;
@@ -15,6 +18,7 @@ use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Contracts\CustomerInterface;
 use Tnt\Ecommerce\Contracts\FulfillmentInterface;
 use Tnt\Ecommerce\Contracts\HasStockInterface;
+use Tnt\Ecommerce\Contracts\HoldsVoucherInterface;
 use Tnt\Ecommerce\Contracts\OrderInterface;
 use Tnt\Ecommerce\Contracts\OrderReferenceInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
@@ -40,6 +44,7 @@ use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Order\Placement;
 use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\PaymentLedger;
+use Tnt\Ecommerce\Payment\PaymentSettled;
 use Tnt\Ecommerce\Repository\DiscountCodeRepository;
 use Tnt\Ecommerce\Tax\TaxPolicy;
 
@@ -321,12 +326,29 @@ class Cart implements CartInterface, TotalingInterface
     }
 
     /**
+     * Put a code row already in hand on the cart, when nothing refuses it.
+     * A voucher's code goes to the voucher's slot, as {@see applyCode()}
+     * puts it.
+     *
      * @param DiscountCode $discount
      * @return mixed|void
+     *
+     * @throws LogicException For a voucher's code, when the cart's storage
+     *                        has no slot for a voucher.
      */
     public function addDiscount(DiscountCode $discount)
     {
         $coupon = $discount->coupon;
+
+        if ($coupon instanceof Coupon && $coupon->isVoucher()) {
+            $slot = $this->voucherSlot();
+
+            if ($this->voucherRefusal($coupon) === null) {
+                $slot->setVoucher($discount);
+            }
+
+            return;
+        }
 
         if ($coupon && $coupon->isRedeemable($this)) {
             $this->storage->setDiscount($discount);
@@ -334,13 +356,17 @@ class Cart implements CartInterface, TotalingInterface
     }
 
     /**
-     * Put a typed code on the cart, or say why not. One code per cart: a code
-     * that applies replaces the one in force, a refused one leaves it, and
-     * the code in force typed again changes nothing. See
-     * docs/discounts.md#applying-one.
+     * Put a typed code on the cart, or say why not. One code per cart, and
+     * one voucher beside it: a voucher's code goes to the voucher's slot
+     * ({@see HoldsVoucherInterface}). A code that applies replaces the one in
+     * force in its slot, a refused one leaves it, and the code in force
+     * typed again changes nothing. See docs/discounts.md#applying-one.
      *
      * @param string $typed As posted — any case, spaces around it allowed.
      * @return RefusedCode|null Null when the code is on the cart.
+     *
+     * @throws LogicException For a voucher's code, when the cart's storage
+     *                        has no slot for a voucher.
      */
     public function applyCode(string $typed): ?RefusedCode
     {
@@ -351,18 +377,56 @@ class Cart implements CartInterface, TotalingInterface
         }
 
         // A stored code is normalised already — DiscountCode::save().
-        if ($this->getDiscount()?->code === $normal) {
+        if (
+            $this->getDiscount()?->code === $normal ||
+            $this->getVoucher()?->code === $normal
+        ) {
             return null;
         }
 
         $code = $this->findCode($normal);
         $refused = RefusedCode::of($code, $this);
+        $coupon = $code?->coupon;
+
+        if ($coupon instanceof Coupon && $coupon->isVoucher()) {
+            $slot = $this->voucherSlot();
+
+            // What it took toward the linked order counts as its own again.
+            if ($this->voucherRefusal($coupon) === null) {
+                $refused = null;
+                $slot->setVoucher($code);
+            }
+
+            return $refused;
+        }
 
         if ($refused === null && $code !== null) {
             $this->storage->setDiscount($code);
         }
 
         return $refused;
+    }
+
+    /**
+     * The storage's slot for a voucher.
+     *
+     * @return HoldsVoucherInterface
+     *
+     * @throws LogicException When the storage has none.
+     */
+    private function voucherSlot(): HoldsVoucherInterface
+    {
+        if (!($this->storage instanceof HoldsVoucherInterface)) {
+            throw new LogicException(
+                sprintf(
+                    'The cart cannot hold a voucher: its storage, %s, does not implement %s.',
+                    get_class($this->storage),
+                    HoldsVoucherInterface::class
+                )
+            );
+        }
+
+        return $this->storage;
     }
 
     /**
@@ -423,6 +487,159 @@ class Cart implements CartInterface, TotalingInterface
         }
 
         return $this->storage->getDiscount();
+    }
+
+    /**
+     * The voucher in force, with what it can pay this cart
+     * ({@see voucherBalance()}), or null: re-checked on every read like the
+     * coupon, so an emptied or expired voucher pays nothing.
+     *
+     * @return array{Coupon, int}|null
+     */
+    private function voucherInForce(): ?array
+    {
+        if (!($this->storage instanceof HoldsVoucherInterface)) {
+            return null;
+        }
+
+        $coupon = $this->storage->getVoucher()?->coupon;
+
+        if (!($coupon instanceof Coupon) || !$coupon->isVoucher()) {
+            return null;
+        }
+
+        $balance = $this->voucherBalance($coupon);
+
+        return $this->voucherRefusal($coupon, $balance) === null
+            ? [$coupon, $balance]
+            : null;
+    }
+
+    /**
+     * Why a voucher would not pay this cart, as {@see Coupon::refusal()}
+     * says, judged on {@see voucherBalance()} rather than its balance alone.
+     *
+     * @param Coupon $voucher
+     * @param int|null $balance Its {@see voucherBalance()}, if known.
+     * @return CouponRefusal|null
+     */
+    private function voucherRefusal(
+        Coupon $voucher,
+        ?int $balance = null
+    ): ?CouponRefusal {
+        $judged = clone $voucher;
+        $judged->balance = $balance ?? $this->voucherBalance($voucher);
+
+        return $judged->refusal($this);
+    }
+
+    /**
+     * What a voucher can pay this cart with: its balance, plus what it took
+     * toward the cart's linked order while that order is still re-placeable
+     * — the visitor back from the gateway — since re-placing it with
+     * place() gives that back before it takes again; checkout() places a new
+     * order and gives nothing back. See docs/discounts.md#vouchers.
+     *
+     * @param Coupon $voucher
+     * @return int Cents.
+     */
+    private function voucherBalance(Coupon $voucher): int
+    {
+        $balance = $voucher->getBalance();
+        $id = $this->storage->getOrderId();
+        $order = $id === null ? null : $this->linkedOrder($id);
+
+        if ($order === null || !$order->isRePlaceable()) {
+            return $balance;
+        }
+
+        foreach ($order->getCaptures() as $capture) {
+            if (
+                $capture->isVoucherTake() &&
+                $capture->getCouponId() === (int) $voucher->id
+            ) {
+                $balance += $capture->getAmount();
+            }
+        }
+
+        return $balance;
+    }
+
+    /**
+     * The order the cart is linked to, or null. A test seam beside
+     * {@see newOrder()}.
+     *
+     * @param int $id What the storage's {@see CartStorageInterface::getOrderId()} says.
+     * @return Order|null
+     */
+    protected function linkedOrder(int $id): ?Order
+    {
+        try {
+            return Order::load($id);
+        } catch (FetchException) {
+            return null;
+        }
+    }
+
+    /**
+     * The voucher's code in force, or null. See docs/discounts.md#vouchers.
+     *
+     * @return DiscountCode|null
+     */
+    public function getVoucher(): ?DiscountCode
+    {
+        if (
+            $this->voucherInForce() === null ||
+            !($this->storage instanceof HoldsVoucherInterface)
+        ) {
+            return null;
+        }
+
+        return $this->storage->getVoucher();
+    }
+
+    /**
+     * Take the voucher off the cart. A no-op without one, or without a slot
+     * for it.
+     *
+     * @return void
+     */
+    public function removeVoucher(): void
+    {
+        if ($this->storage instanceof HoldsVoucherInterface) {
+            $this->storage->setVoucher(null);
+        }
+    }
+
+    /**
+     * What the voucher in force would pay of the total, in cents: its
+     * balance, up to the total. Taken off the voucher only at placing; the
+     * total and the tax stay as they are. Back from the gateway, what it
+     * took toward the cart's order still counts: re-placing gives that back
+     * and takes it again.
+     *
+     * @return int
+     */
+    public function getVoucherPayment(): int
+    {
+        $voucher = $this->voucherInForce();
+
+        if ($voucher === null) {
+            return 0;
+        }
+
+        return min($voucher[1], max(0, $this->getTotal()));
+    }
+
+    /**
+     * What is left to pay once the voucher has: the total less
+     * {@see getVoucherPayment()}, in cents.
+     *
+     * @return int
+     */
+    public function getAmountDue(): int
+    {
+        return $this->getTotal() - $this->getVoucherPayment();
     }
 
     /**
@@ -636,6 +853,17 @@ class Cart implements CartInterface, TotalingInterface
             throw AlreadyPaid::order($order);
         }
 
+        // A voucher paid toward the payment under way: abandon that payment,
+        // which gives the voucher back, before the order is frozen again and
+        // the basket's voucher pays anew.
+        if ($rePlaced && self::voucherTook($order)) {
+            $this->ledger->abandon($order);
+
+            if (!$order->isRePlaceable()) {
+                throw AlreadyPaid::order($order);
+            }
+        }
+
         if ($customer instanceof Customer) {
             $customer->linkTo($this->users->getCurrentUserId());
         }
@@ -740,12 +968,49 @@ class Cart implements CartInterface, TotalingInterface
             call_user_func($callback, $order);
         }
 
-        $outcome = $this->payment->pay($order);
+        // The voucher pays first; the gateway charges what is still due.
+        $voucher = $this->voucherInForce();
+        $took =
+            $voucher === null
+                ? null
+                : $this->ledger->takeVoucher($order, $voucher[0]);
+
+        // Paid in full by the voucher: no gateway, no attempt.
+        if ($took !== null && $order->getOutstanding() === 0) {
+            return new Placement($order, new PaymentSettled($took));
+        }
+
+        try {
+            $outcome = $this->payment->pay($order);
+        } catch (Throwable $thrown) {
+            if ($took !== null) {
+                $this->ledger->giveBackVouchers($order);
+            }
+
+            throw $thrown;
+        }
 
         // Recorded before the redirect — the shipped redirector exits.
         $this->ledger->start($order, $this->payment->provider(), $outcome);
 
         return new Placement($order, $outcome);
+    }
+
+    /**
+     * Whether a voucher's take on the order stands, not given back.
+     *
+     * @param Order $order
+     * @return bool
+     */
+    private static function voucherTook(Order $order): bool
+    {
+        foreach ($order->getCaptures() as $capture) {
+            if ($capture->isVoucherTake()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

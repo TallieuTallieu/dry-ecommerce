@@ -112,11 +112,16 @@ writes the state `canceled`, `canceled_at` and the balance, and dispatches
   order stands. An order canceled before the column existed reads `null`
   too: nothing backfills it.
 - **No status, no money.** The payment status stays what the payment did
-  (`paid`, `pending`, …) and no ledger entry is written.
+  (`paid`, `pending`, …) and no ledger entry is written, with one
+  exception: an order nobody paid for gets a
+  [voucher's take](payment.md#vouchers) given back by the call that
+  canceled it.
 
 The money going back is a second call, the project's: a refund through the
-gateway (it lands with its report, once final), or
-[`credit()`](payment.md#credits) for a discount code worth the money kept.
+gateway (it lands with its report, once final),
+[`credit()`](payment.md#credits) for a discount code worth the money kept,
+or [`creditVoucher()`](payment.md#a-canceled-order-with-a-voucher) for a
+voucher's take, back on the same voucher.
 Either brings net, and so the balance, to 0. Until then the order is in
 [`toGiveBack()`](#finding-orders). See
 [Payment](payment.md#a-canceled-order) for the balance and position.
@@ -352,6 +357,13 @@ Two consequences:
   that maps _any_ refund to `refunded` would otherwise end an order's life
   over a goodwill gesture. See
   [the two kinds of refund](payment.md#the-two-kinds-of-refund).
+- **A voucher's take does not refuse while the payment is under way.**
+  `isRePlaceable()` and `isPaidFor()` leave it out then. Re-placing abandons
+  that payment first, which gives the voucher back, then freezes the order
+  again and takes from the basket's voucher anew; the cart shows that take
+  as the voucher's own until then. An order a voucher paid alone
+  (`isPaidByVoucher()`) refuses, a top-up under way or not. See
+  [Vouchers](payment.md#vouchers).
 - **An edited order is not re-placed from its basket.** An
   [edit](#editing-a-placed-order) releases the customer's basket, so a
   checkout starts from a fresh cart. See

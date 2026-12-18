@@ -35,12 +35,20 @@ final class CouponTakesNothing extends InvalidArgumentException implements
      */
     public static function of(CouponType $type): self
     {
-        return $type === CouponType::Percentage
-            ? new self(
+        return match ($type) {
+            CouponType::Percentage => new self(
                 'A percentage coupon takes off more than nothing.',
                 'percent'
-            )
-            : new self('A fixed coupon takes off more than nothing.', 'amount');
+            ),
+            CouponType::Fixed => new self(
+                'A fixed coupon takes off more than nothing.',
+                'amount'
+            ),
+            CouponType::Voucher => new self(
+                'A voucher is worth more than nothing.',
+                'amount'
+            ),
+        };
     }
 
     /**

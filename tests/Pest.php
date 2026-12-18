@@ -162,7 +162,7 @@ function makeCart(
  *
  * {@see makeCart()} builds the real {@see Cart}, whose `checkout()` writes rows
  * and so cannot run here. This builds {@see InMemoryOrderCart}, which differs
- * from it by one overridden method and lets the body of `checkout()` run for
+ * from it by two overridden methods and lets the body of `checkout()` run for
  * real against an order that keeps to memory.
  *
  * Hands back the payment as well as the storage, because what `checkout()` does

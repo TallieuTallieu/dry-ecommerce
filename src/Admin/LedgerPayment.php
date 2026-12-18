@@ -180,6 +180,17 @@ final class LedgerPayment extends PaymentEntry
     }
 
     /**
+     * Whether money came in on it that was not reversed since: a capture,
+     * of any amount, without a `capture_reversed` of its reference.
+     *
+     * @return bool
+     */
+    public function hasCapture(): bool
+    {
+        return self::unreversedCaptures($this->entries()) !== [];
+    }
+
+    /**
      * The money it brought in and kept: captured, less refunded and charged
      * back, plus what was reversed. A credit is no money received.
      *
