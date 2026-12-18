@@ -24,5 +24,5 @@ interface ResolvesPaymentIdInterface
      * @param string $paymentId The id the provider posted.
      * @return string
      */
-    public function attemptOf(string $paymentId): string;
+    public function resolvePaymentId(string $paymentId): string;
 }

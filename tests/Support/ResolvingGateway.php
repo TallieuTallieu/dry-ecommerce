@@ -15,7 +15,7 @@ use Tnt\Ecommerce\Payment\PaymentStatus;
 
 /**
  * An in-memory provider with payment links: pay() redirects to a fresh link
- * (`pl_fake_N`), and a payment made through one posts its own id. attemptOf()
+ * (`pl_fake_N`), and a payment made through one posts its own id. resolvePaymentId()
  * records what it was asked and answers the link the test scripted for that
  * id, or the id unchanged; or throws what the test scripted, a provider that
  * cannot be asked. reportOf() answers what the test scripted per id.
@@ -37,14 +37,14 @@ final class ResolvingGateway implements
     public array $links = [];
 
     /**
-     * The payment ids attemptOf() was asked about, in order.
+     * The payment ids resolvePaymentId() was asked about, in order.
      *
      * @var list<string>
      */
     public array $asked = [];
 
     /**
-     * What attemptOf() throws instead of answering; null to answer.
+     * What resolvePaymentId() throws instead of answering; null to answer.
      */
     public ?Throwable $failure = null;
 
@@ -88,7 +88,7 @@ final class ResolvingGateway implements
      * @param string $paymentId
      * @return string
      */
-    public function attemptOf(string $paymentId): string
+    public function resolvePaymentId(string $paymentId): string
     {
         $this->asked[] = $paymentId;
 

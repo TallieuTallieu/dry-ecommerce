@@ -84,7 +84,7 @@ class PaymentWebhook
             $order === null &&
             $this->gateway instanceof ResolvesPaymentIdInterface
         ) {
-            $paymentId = $this->gateway->attemptOf($posted);
+            $paymentId = $this->gateway->resolvePaymentId($posted);
 
             if ($paymentId !== $posted) {
                 $order = $this->findOrder($provider, $paymentId);

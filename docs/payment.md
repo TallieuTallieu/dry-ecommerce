@@ -1036,7 +1036,7 @@ the order as read under the lock. The gateway is asked before the lock is
 taken, so the row is never held while the provider answers. When no attempt
 carries the posted id, a gateway that implements `ResolvesPaymentIdInterface`
 is asked what id the attempt is filed under; see
-[attemptOf()](#attemptof-translate-a-posted-id-optionally).
+[resolvePaymentId()](#resolvepaymentid-translate-a-posted-id-optionally).
 Interrogate the provider's API, and never trust the webhook body:
 
 ```php
@@ -1118,7 +1118,7 @@ A payment link works too. The attempt is then filed under the link's id, and
 the payment made through it posts an id of its own. Also implement
 `ResolvesPaymentIdInterface`, so the webhook can find the link's attempt.
 
-### attemptOf(): translate a posted id, optionally
+### resolvePaymentId(): translate a posted id, optionally
 
 Implement `ResolvesPaymentIdInterface` when the provider can post the webhook
 an id that no attempt carries. Mollie does this for a payment made through a
@@ -1128,7 +1128,7 @@ under the link's `pl_` id.
 ```php
 interface ResolvesPaymentIdInterface
 {
-    public function attemptOf(string $paymentId): string;
+    public function resolvePaymentId(string $paymentId): string;
 }
 ```
 
@@ -1140,7 +1140,7 @@ The webhook asks only when the ledger knows nothing of the posted id, so an
 id it knows costs no extra provider call. When the translated id has an
 attempt, the webhook goes on as for a known id: `reportOf()` and the entries
 get the translated id. Otherwise it records the posted id as unknown and
-throws `UnknownPayment`, the 404. An exception from `attemptOf()` escapes, so
+throws `UnknownPayment`, the 404. An exception from `resolvePaymentId()` escapes, so
 the provider retries; nothing is written.
 
 ### isTestMode(): say it runs on test, optionally
@@ -1173,7 +1173,7 @@ or its webhook runs unlocked too.
 
 `handle()` throws `UnknownPayment` when no attempt carries the id, after
 recording one `unknown_payment` entry. With a gateway that translates ids
-([attemptOf()](#attemptof-translate-a-posted-id-optionally)), that is when
+([resolvePaymentId()](#resolvepaymentid-translate-a-posted-id-optionally)), that is when
 neither the posted id nor its translation has an attempt; the entry names the
 posted id. Answer the provider with a 404 and let it retry or give up. Swallowing the exception would tell a provider posting
 garbage that all is well.
