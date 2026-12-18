@@ -15,6 +15,8 @@ use Tnt\Ecommerce\Model\Order;
  */
 final class AlreadyPaid extends LogicException
 {
+    use NamesOrder;
+
     private function __construct(string $message)
     {
         parent::__construct($message);
@@ -26,8 +28,6 @@ final class AlreadyPaid extends LogicException
      */
     public static function order(Order $order): self
     {
-        $reference = (string) $order->order_id;
-
         return new self(
             sprintf(
                 'Order %s cannot be placed again: its payment status is ' .
@@ -35,7 +35,7 @@ final class AlreadyPaid extends LogicException
                     'and money has already arrived for what it froze last ' .
                     'time. A paid order is edited, not re-placed: see ' .
                     'docs/orders.md#editing-a-placed-order.',
-                $reference !== '' ? $reference : '#' . ($order->id ?? '?'),
+                self::name($order),
                 $order->getPaymentStatus()->value
             )
         );
@@ -49,13 +49,11 @@ final class AlreadyPaid extends LogicException
      */
     public static function toRestart(Order $order): self
     {
-        $reference = (string) $order->order_id;
-
         return new self(
             sprintf(
                 "Order %s cannot be paid again: its payment status is '%s'. " .
                     'Money has already arrived for it.',
-                $reference !== '' ? $reference : '#' . ($order->id ?? '?'),
+                self::name($order),
                 $order->getPaymentStatus()->value
             )
         );

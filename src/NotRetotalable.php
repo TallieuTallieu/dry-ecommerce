@@ -16,6 +16,8 @@ use Tnt\Ecommerce\Model\Order;
  */
 final class NotRetotalable extends LogicException
 {
+    use NamesOrder;
+
     private function __construct(string $message)
     {
         parent::__construct($message);
@@ -33,7 +35,7 @@ final class NotRetotalable extends LogicException
                     "lines' shares of the reduction and its delivery rate " .
                     'were frozen. Run `php oak ' .
                     'ecommerce:fill-order-line-figures` first.',
-                self::reference($order)
+                self::name($order)
             )
         );
     }
@@ -49,19 +51,8 @@ final class NotRetotalable extends LogicException
                 'Order %s cannot be retotaled: a line whose product may ' .
                     'carry tax was placed before line VAT rates were kept, ' .
                     'so its tax cannot be counted again.',
-                self::reference($order)
+                self::name($order)
             )
         );
-    }
-
-    /**
-     * @param Order $order
-     * @return string
-     */
-    private static function reference(Order $order): string
-    {
-        $reference = (string) $order->order_id;
-
-        return $reference !== '' ? $reference : '#' . ($order->id ?? '?');
     }
 }

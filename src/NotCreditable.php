@@ -19,6 +19,8 @@ use Tnt\Ecommerce\Model\Order;
  */
 final class NotCreditable extends LogicException
 {
+    use NamesOrder;
+
     private function __construct(string $message)
     {
         parent::__construct($message);
@@ -127,16 +129,5 @@ final class NotCreditable extends LogicException
                 $toGiveBack
             )
         );
-    }
-
-    /**
-     * @param Order $order
-     * @return string Its reference, else `#` and its row id.
-     */
-    private static function name(Order $order): string
-    {
-        $reference = (string) $order->order_id;
-
-        return $reference !== '' ? $reference : '#' . ($order->id ?? '?');
     }
 }

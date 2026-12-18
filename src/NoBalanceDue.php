@@ -18,6 +18,8 @@ use Tnt\Ecommerce\Model\Order;
  */
 final class NoBalanceDue extends LogicException
 {
+    use NamesOrder;
+
     private function __construct(string $message)
     {
         parent::__construct($message);
@@ -65,16 +67,5 @@ final class NoBalanceDue extends LogicException
                 self::name($order)
             )
         );
-    }
-
-    /**
-     * @param Order $order
-     * @return string Its reference, else `#` and its row id.
-     */
-    private static function name(Order $order): string
-    {
-        $reference = (string) $order->order_id;
-
-        return $reference !== '' ? $reference : '#' . ($order->id ?? '?');
     }
 }
