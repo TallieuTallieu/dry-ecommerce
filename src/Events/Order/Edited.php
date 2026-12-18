@@ -8,7 +8,8 @@ use Tnt\Ecommerce\Contracts\OrderInterface;
  * The shop edited a placed order's lines and the ledger counted its money
  * again ({@see \Tnt\Ecommerce\Payment\PaymentLedger::retotal()}). On every
  * retotal it does not refuse, after {@see BalanceChanged} when the balance
- * moved; also when the total stayed. See docs/events.md.
+ * moved; also when the total stayed. By then the order has let go of its
+ * customer's basket. See docs/events.md.
  */
 class Edited extends OrderEvent
 {

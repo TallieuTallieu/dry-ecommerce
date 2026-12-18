@@ -9,6 +9,8 @@ declare(strict_types=1);
  * other share is kept, held to the line's price, and new lines take none.
  * The totals and the balance land in one write, then BalanceChanged and
  * Edited go out. A paid order stays paid; its balance says the difference.
+ * sc-12949: the edited order lets go of its basket, so re-placing from it
+ * places a new order.
  */
 
 use Oak\Dispatcher\Dispatcher;
@@ -25,6 +27,7 @@ use Tests\Support\InMemoryOrderItem;
 use Tests\Support\InMemoryPaymentLedger;
 use Tests\Support\PercentageTaxRate;
 use Tnt\Ecommerce\AlreadyCanceled;
+use Tnt\Ecommerce\Cart\InMemoryCartStorage;
 use Tnt\Ecommerce\Contracts\CartItemInterface;
 use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Edited;
@@ -56,7 +59,7 @@ beforeEach(function (): void {
  *
  * @param list<OrderEvent> $heard
  * @param list<\Tnt\Ecommerce\Contracts\FulfillmentInterface> $fulfillments
- * @return array{InMemoryOrderCart, InMemoryPaymentLedger}
+ * @return array{InMemoryOrderCart, InMemoryPaymentLedger, InMemoryCartStorage}
  */
 function editCart(
     array &$heard,
@@ -70,13 +73,14 @@ function editCart(
         $heard[] = $event;
     });
 
-    [$cart, , , , $ledger] = makeCheckoutCart(
+    [$cart, $storage, , , $ledger] = makeCheckoutCart(
         $fulfillments,
         tax: $tax ?? new TaxPolicy(PriceConvention::Inclusive, 21),
         dispatcher: $dispatcher
     );
+    $ledger->baskets = [$storage];
 
-    return [$cart, $ledger];
+    return [$cart, $ledger, $storage];
 }
 
 /**
@@ -660,3 +664,64 @@ it(
         );
     }
 );
+
+it(
+    'lets go of its basket, so checking out from it places a new order',
+    function (): void {
+        /** @var list<OrderEvent> $heard */
+        $heard = [];
+        [$cart, $ledger, $storage] = editCart($heard);
+
+        $cart->add(new FakeBuyable('1', 3000));
+        $cart->checkout();
+
+        $order = $cart->placed();
+        reportOn($ledger, $order, PaymentStatus::Failed);
+        expect($storage->getOrderId())->toBe($order->id);
+
+        $order->getItems()[0]->setQuantity(2);
+        $ledger->retotal($order);
+
+        expect($ledger->unlinked)->toBe([$order->id]);
+        expect($storage->getOrderId())->toBeNull();
+
+        // The basket kept its lines; with no order linked, the shop checks out.
+        $cart->checkout();
+
+        expect($cart->placed())->not->toBe($order);
+        expect($cart->placed()->getTotal())->toBe(3000);
+        expect($order->getTotal())->toBe(6000);
+        expect($order->getItems()[0]->getQuantity())->toBe(2);
+    }
+);
+
+it('keeps its basket linked when the retotal is refused', function (
+    Closure $refusable
+): void {
+    /** @var list<OrderEvent> $heard */
+    $heard = [];
+    [$cart, $ledger, $storage] = editCart($heard);
+
+    $cart->add(new FakeBuyable('1', 3000));
+    $cart->checkout();
+
+    $order = $cart->placed();
+    $refusable($ledger, $order);
+
+    expect(fn() => $ledger->retotal($order))->toThrow(Exception::class);
+    expect($ledger->unlinked)->toBe([]);
+    expect($storage->getOrderId())->toBe($order->id);
+})->with([
+    // The checkout's own attempt, still pending.
+    'a payment under way' => [static function (): void {}],
+    'not retotalable' => [
+        static function (
+            InMemoryPaymentLedger $ledger,
+            InMemoryOrder $order
+        ): void {
+            reportOn($ledger, $order, PaymentStatus::Failed);
+            $order->getItems()[0]->vat_percentage = null;
+            $order->getItems()[0]->item_class = FakeTaxableBuyable::class;
+        },
+    ],
+]);

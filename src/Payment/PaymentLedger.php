@@ -27,6 +27,7 @@ use Tnt\Ecommerce\Events\Order\PaymentExpired;
 use Tnt\Ecommerce\Events\Order\PaymentFailed;
 use Tnt\Ecommerce\Events\Order\PaymentPartiallyRefunded;
 use Tnt\Ecommerce\Events\Order\PaymentRefunded;
+use Tnt\Ecommerce\Model\Cart as CartModel;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\OrderItem;
 use Tnt\Ecommerce\Model\PaymentEntry;
@@ -606,7 +607,8 @@ class PaymentLedger
      * it: the subtotal, the reduction (the lines' frozen shares and what came
      * off delivery), the tax at each line's frozen rate and at delivery's,
      * and the total under the order's own price convention; then the
-     * balance. The totals and the balance land in one write. Dispatches
+     * balance. The totals and the balance land in one write, then the order
+     * lets go of its customer's basket ({@see unlinkBaskets()}). Dispatches
      * {@see BalanceChanged} when the balance moved, then {@see Edited}, every
      * time. Moves no status: a paid order stays paid, and its balance says
      * what is owed or to give back. Run it inside
@@ -695,6 +697,7 @@ class PaymentLedger
             $order->balance = $balance;
 
             $this->writeTotals($order);
+            $this->unlinkBaskets($order);
             $this->balanceMoved($order, $balanceBefore, $balance);
             $this->hold(new Edited($order, $totalBefore, $total));
         });
@@ -1117,6 +1120,27 @@ class PaymentLedger
             '',
             OrderState::Draft->value,
             OrderState::Canceled->value
+        );
+    }
+
+    /**
+     * Unlink the edited order from every living cart, so re-placing from the
+     * customer's basket places a new order rather than freeze the basket over
+     * the edit. The basket keeps its lines; a soft-deleted cart keeps its link
+     * as provenance. In {@see retotal()}'s call, so inside the lock the edit
+     * and the unlink commit or roll back together. A test seam like
+     * {@see write()}.
+     *
+     * @param Order $order
+     * @return void
+     */
+    protected function unlinkBaskets(Order $order): void
+    {
+        Connection::get()->update_query(
+            'UPDATE `' .
+                CartModel::get_full_table_name() .
+                '` SET `order` = NULL WHERE `order` = ? AND `deleted` IS NULL',
+            (int) $order->id
         );
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use LogicException;
+use Tnt\Ecommerce\Contracts\CartStorageInterface;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Order\OrderState;
@@ -136,6 +137,35 @@ final class InMemoryPaymentLedger extends PaymentLedger
         ];
         $this->balances[$order->id ?? 'object ' . spl_object_id($order)] =
             (int) $order->balance;
+    }
+
+    /**
+     * The living carts `unlinkBaskets()` reaches, as rows of `ecommerce_cart`.
+     *
+     * @var list<CartStorageInterface>
+     */
+    public array $baskets = [];
+
+    /**
+     * The order each `unlinkBaskets()` statement was for, in order.
+     *
+     * @var list<int|null>
+     */
+    public array $unlinked = [];
+
+    /**
+     * @param Order $order
+     * @return void
+     */
+    protected function unlinkBaskets(Order $order): void
+    {
+        $this->unlinked[] = $order->id;
+
+        foreach ($this->baskets as $basket) {
+            if ($basket->getOrderId() === $order->id) {
+                $basket->setOrderId(null);
+            }
+        }
     }
 
     /**

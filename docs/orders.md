@@ -352,10 +352,10 @@ Two consequences:
   that maps _any_ refund to `refunded` would otherwise end an order's life
   over a goodwill gesture. See
   [the two kinds of refund](payment.md#the-two-kinds-of-refund).
-- **Re-placing from a stale basket overwrites an edit.** An order nobody
-  paid for keeps its customer's basket linked. Re-placed from that basket,
-  it is frozen from the basket again, and a shop's
-  [edit](#editing-a-placed-order) since is gone.
+- **An edited order is not re-placed from its basket.** An
+  [edit](#editing-a-placed-order) unlinks the customer's basket, so a
+  checkout from it places a new order. See
+  [the customer's basket](#the-customers-basket).
 
 ## The two records of the customer
 
@@ -761,7 +761,8 @@ order's coupon.
 An order placed before `discount_percentage` was frozen reads as placed
 without a percentage.
 
-`retotal()` moves no status and writes no ledger entry. It dispatches
+`retotal()` moves no status and writes no ledger entry. It unlinks the
+[customer's basket](#the-customers-basket), then dispatches
 `BalanceChanged` when the balance moved, then `Edited`, with the total
 before and after, on every retotal it does not refuse; inside the lock they
 go out after the commit. See [Events](events.md).
@@ -804,12 +805,23 @@ refuses with `NotRetotalable` when such a line's `item_class` is a
 counted again. Inside the lock the lines changed before a refusal roll back
 with it.
 
-### A stale basket
+### The customer's basket
 
-An order nobody has paid for keeps its customer's basket
-[linked](cart.md#the-cart-order-link). If the customer re-places it from that
-basket — a retry after a failed payment — [re-placement](#re-placement)
-freezes the order from the basket again, and the shop's edit is gone.
+An edited order lets go of its customer's basket: `retotal()` sets the
+[cart→order link](cart.md#the-cart-order-link) to NULL on every living cart
+that points at the order, in the same call, so inside the lock the edit and
+the unlink commit or roll back together. A checkout from that basket — a retry
+after a failed payment — finds no order linked and places a new one, rather
+than [re-place](#re-placement) the edited order over the edit. The edited
+order stays as the shop left it, unpaid: cancel it, or send a pay link.
+
+- **The basket keeps its lines**, as the customer left them: the new order is
+  frozen from those, not from the edit.
+- **A refused retotal keeps the link.** So does a soft-deleted cart: a paid
+  order's cart keeps it as provenance.
+- **Only `ecommerce_cart` is reached.** The session and cookie storages keep
+  their link there; a shop's own `CartStorageInterface` that keeps it
+  elsewhere unlinks it itself.
 
 ## The price convention travels with the order
 

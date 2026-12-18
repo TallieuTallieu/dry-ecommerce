@@ -216,7 +216,10 @@ project MAY write it earlier — at draft creation, through
 `CartStorageInterface::setOrderId()` — and the placement write is then just
 the same value again. It is what the `Paid` reaction follows back to
 [soft-delete the cart](#the-carts-afterlife), and it is provenance: a
-soft-deleted cart keeps its order link forever.
+soft-deleted cart keeps its order link forever. An
+[edited](orders.md#the-customers-basket) order lets go of its living carts:
+`retotal()` sets their link to NULL, and the next checkout from one places a
+new order.
 
 The key is `ON DELETE SET NULL`: reaping a draft order must not take a living
 basket with it.
