@@ -33,10 +33,13 @@ use Tnt\Ecommerce\Contracts\PaymentInterface;
 use Tnt\Ecommerce\CouponTakesNothing;
 use Tnt\Ecommerce\Discount\CouponRefusal;
 use Tnt\Ecommerce\Discount\CouponType;
+use Tnt\Ecommerce\Events\Order\BalanceChanged;
+use Tnt\Ecommerce\Events\Order\Credited;
 use Tnt\Ecommerce\Events\Order\Paid;
 use Tnt\Ecommerce\Fulfillment\InMemoryAttributeStorage;
 use Tnt\Ecommerce\Model\DiscountCode;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\NotCreditable;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Payment\EntryKind;
@@ -45,6 +48,7 @@ use Tnt\Ecommerce\Payment\NullPayment;
 use Tnt\Ecommerce\Payment\PaymentLedger;
 use Tnt\Ecommerce\Payment\PaymentOutcome;
 use Tnt\Ecommerce\Payment\PaymentRedirect;
+use Tnt\Ecommerce\Payment\PaymentRefused;
 use Tnt\Ecommerce\Payment\PaymentReport;
 use Tnt\Ecommerce\Payment\PaymentSettled;
 use Tnt\Ecommerce\Payment\PaymentStatus;
@@ -823,6 +827,329 @@ describe('the status', function (): void {
         expect($ledger->takeVoucher($order, $fixed))->toBeNull();
         expect($ledger->written)->toBe([]);
     });
+});
+
+describe('giving back', function (): void {
+    it('gives the voucher back once its attempt comes to nothing', function (
+        PaymentStatus $status
+    ): void {
+        $payment = chargingGateway();
+        [$cart, $ledger, $voucher] = voucherCheckout(3000, $payment);
+
+        $cart->checkout();
+        $order = $cart->placed();
+        reportOn($ledger, $order, $status);
+        reportOn($ledger, $order, $status);
+
+        expect($ledger->kinds())->toBe([
+            'captured',
+            'attempt_started',
+            'status_reported',
+            'capture_reversed',
+        ]);
+        expect($ledger->voucherBalances[(int) $voucher->id])->toBe(3000);
+        expect($order->getPaid())->toBe(0);
+        expect($order->getBalance())->toBe(10000);
+        expect($order->getPaymentStatus())->toBe($status);
+        expect($order->isRePlaceable())->toBeTrue();
+
+        // Paying again does not take the voucher: the gateway charges
+        // the whole outstanding.
+        $ledger->restart($order, $payment);
+
+        expect($payment->charged)->toBe([7000, 10000]);
+        expect($ledger->voucherBalances[(int) $voucher->id])->toBe(3000);
+        expect($order->getOutstanding())->toBe(10000);
+    })->with([
+        'failed' => [PaymentStatus::Failed],
+        'expired' => [PaymentStatus::Expired],
+        'canceled' => [PaymentStatus::Canceled],
+    ]);
+
+    it('gives the voucher back when the gateway refuses', function (
+        PaymentRefused $refusal,
+        array $kinds
+    ): void {
+        $payment = new FakePayment();
+        $payment->outcome = $refusal;
+        [$cart, $ledger, $voucher] = voucherCheckout(3000, $payment);
+
+        $cart->checkout();
+        $order = $cart->placed();
+
+        expect($ledger->kinds())->toBe($kinds);
+        expect($ledger->voucherBalances[(int) $voucher->id])->toBe(3000);
+        expect($order->getPaid())->toBe(0);
+        expect($order->getBalance())->toBe(10000);
+        expect($order->getPaymentStatus())->toBe(PaymentStatus::Failed);
+    })->with([
+        'without an id' => [
+            new PaymentRefused(),
+            ['captured', 'capture_reversed'],
+        ],
+        'with an id' => [
+            new PaymentRefused('tr_refused'),
+            [
+                'captured',
+                'attempt_started',
+                'status_reported',
+                'capture_reversed',
+            ],
+        ],
+    ]);
+
+    it('keeps the voucher once the order was paid otherwise', function (
+        Closure $end
+    ): void {
+        [$cart, $ledger, $voucher] = voucherCheckout(3000, new FakePayment());
+
+        $cart->checkout();
+        $order = $cart->placed();
+        $ledger->receive($order, 7000, 'cash');
+        $end($ledger, $order);
+
+        expect($ledger->kinds())->not->toContain('capture_reversed');
+        expect($ledger->voucherBalances[(int) $voucher->id])->toBe(0);
+        expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
+        expect($order->getBalance())->toBe(0);
+    })->with([
+        'expired' => [
+            fn(InMemoryPaymentLedger $ledger, Order $order) => reportOn(
+                $ledger,
+                $order,
+                PaymentStatus::Expired
+            ),
+        ],
+        'abandoned' => [
+            fn(InMemoryPaymentLedger $ledger, Order $order) => $ledger->abandon(
+                $order
+            ),
+        ],
+    ]);
+
+    it(
+        'gives a never-paid order its voucher back when canceled, once',
+        function (): void {
+            [$cart, $ledger, $voucher, $dispatcher] = voucherCheckout(
+                3000,
+                new FakePayment()
+            );
+            $cart->checkout();
+            $order = $cart->placed();
+
+            $moves = [];
+            $dispatcher->addListener(BalanceChanged::class, function (
+                ?EventInterface $event
+            ) use (&$moves): void {
+                assert($event instanceof BalanceChanged);
+                $moves[] = [$event->getBefore(), $event->getAfter()];
+            });
+
+            expect($ledger->cancel($order))->toBeTrue();
+            expect($ledger->cancel($order))->toBeFalse();
+
+            expect($ledger->kinds())->toBe([
+                'captured',
+                'attempt_started',
+                'capture_reversed',
+            ]);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(3000);
+            expect($order->getBalance())->toBe(0);
+            expect($order->getToGiveBack())->toBe(0);
+            expect($order->getPaymentStatus())->toBe(PaymentStatus::Pending);
+            expect($moves)->toBe([[7000, 0]]);
+        }
+    );
+
+    it(
+        'gives nothing back when another request canceled it first',
+        function (): void {
+            [$cart, $ledger, $voucher] = voucherCheckout(
+                3000,
+                new FakePayment()
+            );
+            $cart->checkout();
+            $order = $cart->placed();
+            $ledger->states[$order->id ?? 'object ' . spl_object_id($order)] =
+                OrderState::Canceled->value;
+
+            expect($ledger->cancel($order))->toBeFalse();
+
+            expect($ledger->kinds())->not->toContain('capture_reversed');
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(0);
+        }
+    );
+
+    it(
+        'credits a paid order its voucher back once canceled, once',
+        function (): void {
+            [$cart, $ledger, $voucher, $dispatcher] = voucherCheckout(
+                15000,
+                new FakePayment()
+            );
+            $order = new InMemoryOrder();
+            $cart->placeWithoutRedirect($order);
+            $credits = [];
+            $dispatcher->addListener(Credited::class, function (
+                ?EventInterface $event
+            ) use (&$credits): void {
+                $credits[] = $event;
+            });
+
+            // Somebody paid for it: the cancel gives nothing back.
+            expect($ledger->cancel($order))->toBeTrue();
+            expect($ledger->kinds())->toBe(['captured', 'status_reported']);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(5000);
+            expect($order->getToGiveBack())->toBe(10000);
+
+            $take = $ledger->written[0];
+
+            expect(
+                $ledger->creditVoucher($order, (string) $take->reference)
+            )->toBeTrue();
+
+            $credit = $ledger->written[2];
+            expect($credit->kind)->toBe(EntryKind::Credited->value);
+            expect($credit->provider)->toBe(PaymentLedger::PROVIDER_VOUCHER);
+            expect($credit->reference)->toBe($take->reference);
+            expect($credit->payment_id)->not->toBe($take->payment_id);
+            expect($credit->payment_id)->toStartWith('voucher_');
+            expect($credit->getCouponId())->toBe((int) $voucher->id);
+            expect($credit->getAmount())->toBe(10000);
+
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(15000);
+            expect($order->getCredited())->toBe(10000);
+            expect($order->getNet())->toBe(0);
+            expect($order->getBalance())->toBe(0);
+            expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
+            expect($credits)->toHaveCount(1);
+
+            // Again: credited already.
+            expect(
+                $ledger->creditVoucher($order, (string) $take->reference)
+            )->toBeFalse();
+            expect($ledger->written)->toHaveCount(3);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(15000);
+        }
+    );
+
+    it(
+        'credits a take once when two requests credit it at once',
+        function (): void {
+            [$cart, $ledger, $voucher] = voucherCheckout(
+                15000,
+                new FakePayment()
+            );
+            $order = new InMemoryOrder();
+            $cart->placeWithoutRedirect($order);
+            $ledger->cancel($order);
+            $reference = (string) $ledger->written[0]->reference;
+
+            // A second request read the order before the first credited it.
+            $stale = clone $order;
+            $stale->entries = $order->entries;
+            $stale->forgetPaymentEntries();
+
+            expect($ledger->creditVoucher($order, $reference))->toBeTrue();
+            expect($ledger->creditVoucher($stale, $reference))->toBeFalse();
+
+            expect($ledger->kinds())->toBe([
+                'captured',
+                'status_reported',
+                'credited',
+            ]);
+            expect($ledger->voucherBalances[(int) $voucher->id])->toBe(15000);
+        }
+    );
+
+    it('never gives back a take credited back', function (): void {
+        [$cart, $ledger, $voucher] = voucherCheckout(3000, new FakePayment());
+        $cart->checkout();
+        $order = $cart->placed();
+        $ledger->receive($order, 7000, 'cash');
+        $ledger->cancel($order);
+        $ledger->creditVoucher($order, (string) $ledger->written[0]->reference);
+
+        $ledger->giveBackVouchers($order, 'tr_fake_1');
+
+        expect($ledger->kinds())->not->toContain('capture_reversed');
+        expect($ledger->voucherBalances[(int) $voucher->id])->toBe(3000);
+        expect($order->getNet())->toBe(7000);
+    });
+
+    it('refuses to credit a voucher back', function (
+        Closure $arrange,
+        string $message
+    ): void {
+        [$cart, $ledger] = voucherCheckout(15000, new FakePayment());
+        $order = new InMemoryOrder();
+        $cart->placeWithoutRedirect($order);
+        $reference = $arrange($ledger, $order);
+
+        expect(fn() => $ledger->creditVoucher($order, $reference))->toThrow(
+            NotCreditable::class,
+            $message
+        );
+        expect(
+            array_filter(
+                $ledger->written,
+                static fn(PaymentEntry $entry): bool => $entry->provider ===
+                    PaymentLedger::PROVIDER_VOUCHER &&
+                    $entry->kind === EntryKind::Credited->value
+            )
+        )->toBe([]);
+    })->with([
+        'an order not canceled' => [
+            fn(
+                InMemoryPaymentLedger $ledger,
+                InMemoryOrder $order
+            ): string => (string) $ledger->written[0]->reference,
+            'the order is not canceled',
+        ],
+        'no such take' => [
+            function (
+                InMemoryPaymentLedger $ledger,
+                InMemoryOrder $order
+            ): string {
+                $ledger->cancel($order);
+
+                return 'voucher_nope';
+            },
+            "no voucher's take 'voucher_nope'",
+        ],
+        'a take given back' => [
+            function (
+                InMemoryPaymentLedger $ledger,
+                InMemoryOrder $order
+            ): string {
+                $ledger->cancel($order);
+                $take = $ledger->written[0];
+                $reversal = new PaymentEntry();
+                $reversal->order = $order;
+                $reversal->provider = PaymentLedger::PROVIDER_VOUCHER;
+                $reversal->payment_id = $take->payment_id;
+                $reversal->kind = EntryKind::CaptureReversed->value;
+                $reversal->amount = $take->amount;
+                $reversal->reference = $take->reference;
+                $order->entries[] = $reversal;
+
+                return (string) $take->reference;
+            },
+            "no voucher's take",
+        ],
+        'less kept than the take' => [
+            function (
+                InMemoryPaymentLedger $ledger,
+                InMemoryOrder $order
+            ): string {
+                $ledger->cancel($order);
+                $ledger->credit($order, 500, 'coupon', 'GIFT-1');
+
+                return (string) $ledger->written[0]->reference;
+            },
+            'kept 9500 cents, less than the 10000 cents',
+        ],
+    ]);
 });
 
 it('books no take when the entry cannot be written', function (): void {

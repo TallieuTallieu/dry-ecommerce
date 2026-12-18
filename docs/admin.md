@@ -300,9 +300,9 @@ The list, newest first, 25 to a page:
 | Column  | Shows                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------ |
 | Code    | The code a customer types, with a copy button.                                                         |
-| Type    | Percentage or fixed amount.                                                                            |
-| Value   | `7.5%`, or the fixed amount in units.                                                                  |
-| Balance | What is left on a fixed coupon; empty for a percentage.                                                |
+| Type    | Percentage, fixed amount or [voucher](discounts.md#vouchers).                                          |
+| Value   | `7.5%`, or the fixed amount or the voucher's worth in units.                                           |
+| Balance | What is left on a fixed coupon or a voucher; empty for a percentage.                                   |
 | Uses    | `uses / max_uses`, or the count alone when unlimited.                                                  |
 | Valid   | `always`, `from …`, `until …`, or both dates, in the shop's [timezone](installation.md#configuration). |
 | Note    | The shop's own note.                                                                                   |
@@ -310,16 +310,16 @@ The list, newest first, 25 to a page:
 The search box matches the code (through `ecommerce_discount_code`) and the
 note.
 
-**Create** asks for the type, on two tabs that start on Percentage — an
+**Create** asks for the type, on three tabs that start on Percentage — an
 `EnumSwitcher`, since dry's create form loads no row for a `Conditional` to
 test. A percentage takes the percentage (`7,5` or `7.5`) and the maximum uses,
-`1` by default; a fixed amount takes the amount in euros and no use limit, its
-balance being the limit. Then the code — empty generates one; the first and
+`1` by default; a fixed amount and a voucher take the amount in euros and no
+use limit, the balance being the limit. Then the code — empty generates one; the first and
 last day; the minimum in euros, held against the products that take a
 discount; and a note.
 
-**Edit** shows the type, a fixed coupon's amount and balance, and the uses
-read-only. The code is read-only too, used or not, with a copy button: a
+**Edit** shows the type, a fixed coupon's or a voucher's amount and balance,
+and the uses read-only. The code is read-only too, used or not, with a copy button: a
 customer may hold it from the moment it is made, so a mistyped code is a new
 coupon. The percentage, dates, minimum, a percentage coupon's maximum uses and
 note stay editable. A coupon without dates opens with them empty; emptying one
@@ -328,8 +328,32 @@ does.
 
 **Redemptions**, a page of the coupon's own: every order it was spent on, with
 the amount the order took off and what the coupon could not cover
-(`claimed` while a redemption is unsettled). Read-only.
+(`claimed` while a redemption is unsettled). Read-only. Not listed for a
+voucher: it pays rather than takes off.
+
+**History**, a page of a voucher's own, listed for vouchers only: its
+[ledger](payment.md#vouchers) entries, by the entry's `coupon` column, newest
+first. Read-only.
+
+| Column   | Shows                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------ |
+| Date     | When the entry was written.                                                                |
+| Order    | The order's row id, and its public reference once placed.                                  |
+| Movement | **Taken** (a take), **Given back** (its give-back) or **Credited back** (`creditVoucher`). |
+| Amount   | What it did to the balance: `−€ 30,00` for a take, `+€ 30,00` for a give-back or credit.   |
+
+The voucher's worth, plus the History's amounts, is its balance. A take that
+paid its order whole also writes a `status_reported` with the voucher on it;
+it moves no money, so the History leaves it out.
 
 There is **no delete**. A coupon an order was placed with stays, so its
 redemptions and the orders' codes keep pointing at something; end a coupon by
-giving it a last day.
+giving it a last day. A voucher's ledger entries hold on to it too: their
+`coupon` column is a foreign key without `ON DELETE`, so the database would
+refuse to delete a voucher with entries anyway.
+
+The voucher type, the History's title, intro, headers and movements are worded
+in English, Dutch and French under `ecommerce_coupon_type_voucher`,
+`ecommerce_coupon_voucher_description` and `ecommerce_voucher_history_*`
+([Payment](payment.md#translating-the-packages-words)); the rest of the
+coupon screen is English.

@@ -69,8 +69,8 @@ _Avoid_: Withdrawn link, canceled attempt
 
 **Coupon balance**:
 What is left to spend on a fixed coupon or a voucher. It belongs to the
-coupon, never to an order: a voucher's takes lower it, its give-backs raise
-it again.
+coupon, never to an order: a voucher's takes lower it; its give-backs, and
+a take credited back onto it when a paid order is canceled, raise it again.
 _Avoid_: Balance (that is an order's), credit, remaining value
 
 **Voucher**:

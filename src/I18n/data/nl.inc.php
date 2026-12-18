@@ -112,6 +112,25 @@ return [
     'ecommerce_ledger_step_attempt_abandoned' => 'stopgezet',
     'ecommerce_ledger_step_capture_reversed' => 'teruggegeven',
 
+    // The coupon screen's voucher type, and a voucher's History page: its
+    // title, intro, column headers and the entries that move its balance,
+    // by EntryKind.
+    'ecommerce_coupon_type_voucher' => 'Waardebon',
+    'ecommerce_coupon_voucher_description' =>
+        'Geld: hij betaalt de bestelling vanuit zijn saldo en trekt niets van het totaal af.',
+    'ecommerce_voucher_history_title' => 'Geschiedenis',
+    'ecommerce_voucher_history_singular' => 'boeking',
+    'ecommerce_voucher_history_plural' => 'boekingen',
+    'ecommerce_voucher_history_intro' =>
+        'Elke opname, teruggave en creditering, de nieuwste eerst. Het bedrag is wat ze met het saldo deed.',
+    'ecommerce_voucher_history_column_date' => 'Datum',
+    'ecommerce_voucher_history_column_order' => 'Bestelling',
+    'ecommerce_voucher_history_column_kind' => 'Beweging',
+    'ecommerce_voucher_history_column_amount' => 'Bedrag',
+    'ecommerce_voucher_history_kind_captured' => 'Opgenomen',
+    'ecommerce_voucher_history_kind_capture_reversed' => 'Teruggegeven',
+    'ecommerce_voucher_history_kind_credited' => 'Teruggestort',
+
     // The order log: a package line by OrderLogKind, %s an amount; then
     // its screen's title and column headers.
     'ecommerce_order_log_placed' => 'Geplaatst, totaal %s',

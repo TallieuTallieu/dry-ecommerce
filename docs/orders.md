@@ -112,11 +112,16 @@ writes the state `canceled`, `canceled_at` and the balance, and dispatches
   order stands. An order canceled before the column existed reads `null`
   too: nothing backfills it.
 - **No status, no money.** The payment status stays what the payment did
-  (`paid`, `pending`, …) and no ledger entry is written.
+  (`paid`, `pending`, …) and no ledger entry is written, with one
+  exception: an order nobody paid for gets a
+  [voucher's take](payment.md#vouchers) given back by the call that
+  canceled it.
 
 The money going back is a second call, the project's: a refund through the
-gateway (it lands with its report, once final), or
-[`credit()`](payment.md#credits) for a discount code worth the money kept.
+gateway (it lands with its report, once final),
+[`credit()`](payment.md#credits) for a discount code worth the money kept,
+or [`creditVoucher()`](payment.md#a-canceled-order-with-a-voucher) for a
+voucher's take, back on the same voucher.
 Either brings net, and so the balance, to 0. Until then the order is in
 [`toGiveBack()`](#finding-orders). See
 [Payment](payment.md#a-canceled-order) for the balance and position.
