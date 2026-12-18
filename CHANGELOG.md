@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.39.1 - 2026-12-18
+
+### Other changes
+
+- **ecommerce:** List every contract, note the voucher give-back in ADR 0001, word NotPlaced's three refusals
+
 ## 3.39.0 - 2026-12-18
 
 ### Features
