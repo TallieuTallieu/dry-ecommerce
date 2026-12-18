@@ -27,7 +27,8 @@ payment status.
 _Avoid_: Credit, give-back
 
 **Credit**:
-Money given back to the customer in another way, such as a discount code. It
+Money given back to the customer in another way, such as a discount code or
+a new voucher. It
 lowers net and the balance, and never counts as a refund.
 _Avoid_: Refund, difference credited
 
@@ -64,6 +65,12 @@ A live payment attempt the shop ended, through the gateway when it can
 withdraw it. It reads canceled from then on, whatever is reported, but money
 that still arrives on it counts.
 _Avoid_: Withdrawn link, canceled attempt
+
+**Supplement**:
+A payment for the balance due, beside the order's first payment. Started by
+`startSupplement()`, as one more attempt on the order: the order keeps
+reading paid, and one is live at a time.
+_Avoid_: Top-up
 
 ## Discounts
 

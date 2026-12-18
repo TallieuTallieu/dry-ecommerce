@@ -79,7 +79,7 @@ back until it has gone back.
 $ledger = \Tnt\Ecommerce\Facade\Shop::ledger(); // the container's PaymentLedger
 
 $ledger->cancel($order, 'Out of stock', 'Jan (admin)'); // true: this call canceled it
-$ledger->credit($order, $order->getNet(), 'coupon', $code); // a code for it
+$ledger->creditAsCoupon($order, $order->getToGiveBack(), 'Order canceled'); // a voucher for it
 
 $order->getCanceledAt(); // when, in unix time
 ```
@@ -119,9 +119,10 @@ writes the state `canceled`, `canceled_at` and the balance, and dispatches
 
 The money going back is a second call, the project's: a refund through the
 gateway (it lands with its report, once final),
-[`credit()`](payment.md#credits) for a discount code worth the money kept,
-or [`creditVoucher()`](payment.md#a-canceled-order-with-a-voucher) for a
-voucher's take, back on the same voucher.
+[`creditAsCoupon()`](payment.md#as-a-voucher) for a new voucher worth the
+money kept, [`credit()`](payment.md#credits) for a discount code of your
+own, or [`creditVoucher()`](payment.md#a-canceled-order-with-a-voucher) for
+a voucher's take, back on the same voucher.
 Either brings net, and so the balance, to 0. Until then the order is in
 [`toGiveBack()`](#finding-orders). See
 [Payment](payment.md#a-canceled-order) for the balance and position.
@@ -362,7 +363,7 @@ Two consequences:
   that payment first, which gives the voucher back, then freezes the order
   again and takes from the basket's voucher anew; the cart shows that take
   as the voucher's own until then. An order a voucher paid alone
-  (`isPaidByVoucher()`) refuses, a top-up under way or not. See
+  (`isPaidByVoucher()`) refuses, a supplement under way or not. See
   [Vouchers](payment.md#vouchers).
 - **An edited order is not re-placed from its basket.** An
   [edit](#editing-a-placed-order) releases the customer's basket, so a
@@ -518,7 +519,7 @@ $order->getPaymentEntries(); // the history itself, oldest first
 $order->getFirstCapture(); // the oldest captured entry, or null
 $order->getPaidAt(); // its created timestamp, or null
 $order->hasLiveAttempt(); // a current attempt, still pending
-$order->hasPaymentUnderWay(); // a current attempt that can still pay, a top-up too
+$order->hasPaymentUnderWay(); // a current attempt that can still pay, a supplement too
 $order->getPaymentMethod(); // how the latest capture was paid; 'free' for €0
 $order->getPaymentCardLabel(); // the card's brand, when there is one
 ```
@@ -784,7 +785,10 @@ go out after the commit. See [Events](events.md).
 A paid order may be edited. It stays paid, and its
 [balance](payment.md#the-balance) says the difference: above zero is
 [balance due](payment.md#where-the-money-stands), below zero is to give
-back. Settle it with money received, a refund or a
+back. Charge a balance due with a
+[supplement](payment.md#paying-the-balance-due), or record money received.
+Give money back with a refund, a new voucher
+([`creditAsCoupon()`](payment.md#as-a-voucher)) or another
 [credit](payment.md#credits). The coupon was redeemed on `Paid`, for the
 reduction the order took then; an edit does not redeem it again.
 
@@ -794,11 +798,11 @@ reduction the order took then; an edit does not redeem it again.
 why not, as the exception the edit throws. `addLines()`, `setQuantity()` and
 `retotal()` refuse the same orders:
 
-| Order                                                                      | Throws            |
-| -------------------------------------------------------------------------- | ----------------- |
-| A draft: its lines come from the cart when it is placed                    | `NotPlaced`       |
-| A canceled order: it keeps what was ordered                                | `AlreadyCanceled` |
-| A payment under way (`hasPaymentUnderWay()`), a top-up on a paid order too | `PaymentUnderWay` |
+| Order                                                                          | Throws            |
+| ------------------------------------------------------------------------------ | ----------------- |
+| A draft: its lines come from the cart when it is placed                        | `NotPlaced`       |
+| A canceled order: it keeps what was ordered                                    | `AlreadyCanceled` |
+| A payment under way (`hasPaymentUnderWay()`), a supplement on a paid order too | `PaymentUnderWay` |
 
 A payment under way is for the old total: the customer could still pay it.
 [Abandon it](payment.md#abandoning-an-attempt) first.

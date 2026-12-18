@@ -8,7 +8,7 @@ use Tnt\Ecommerce\Model\PaymentEntry;
 /**
  * The ledger wrote a capture: money arrived for the order, through the
  * gateway or outside it ({@see \Tnt\Ecommerce\Payment\PaymentLedger::receive()}).
- * Also on a paid order (a top-up) and on a canceled one; a replayed report
+ * Also on a paid order (a supplement) and on a canceled one; a replayed report
  * writes nothing and sends nothing. See docs/events.md.
  */
 class MoneyReceived extends OrderEvent

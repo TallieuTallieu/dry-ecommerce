@@ -735,7 +735,7 @@ describe('the status', function (): void {
             expect($order->isRePlaceable())->toBeFalse();
             expect($paid->count)->toBe(1);
 
-            // A new attempt for the difference (a top-up) leaves it paid.
+            // A new attempt for the difference (a supplement) leaves it paid.
             $ledger->start(
                 $order,
                 'fake',
@@ -770,7 +770,7 @@ describe('the status', function (): void {
     ]);
 
     it(
-        'keeps the voucher that paid the order whole when a top-up is abandoned',
+        'keeps the voucher that paid the order whole when a supplement is abandoned',
         function (): void {
             [$cart, $ledger, $voucher] = voucherCheckout(
                 15000,

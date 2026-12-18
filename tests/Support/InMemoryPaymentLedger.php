@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use dry\db\DuplicateEntryException;
+use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Order\OrderState;
@@ -13,7 +14,8 @@ use Tnt\Ecommerce\Payment\PaymentLedger;
 /**
  * The production ledger over its writes: entries land in memory, and on
  * the order when it keeps its own ({@see KeepsPaymentEntries}); a voucher's
- * balance in {@see $voucherBalances}. Holds the
+ * balance in {@see $voucherBalances}; a voucher creditAsCoupon() issues in
+ * {@see $coupons}. Holds the
  * table's UNIQUE (`provider`, `kind`, `reference`) too, so a duplicate write
  * fails here the way it would in MySQL. `payment_status`, `balance` and `state` are
  * kept per order row, so two orders with one id are two requests on the same
@@ -232,6 +234,60 @@ final class InMemoryPaymentLedger extends PaymentLedger
     {
         $this->voucherBalances[$coupon] =
             ($this->voucherBalances[$coupon] ?? 0) + $amount;
+    }
+
+    /**
+     * Where the vouchers creditAsCoupon() issues are kept: their rows and
+     * codes; made at the first issue when the test gave none.
+     */
+    public ?CouponStore $coupons = null;
+
+    /**
+     * Codes the issued vouchers get, in order, before random ones.
+     *
+     * @var list<string>
+     */
+    public array $voucherCodes = [];
+
+    /**
+     * The real issue — a voucher of $cents with its note, saved, its code
+     * generated — kept in {@see $coupons}.
+     *
+     * @param int $cents
+     * @param string $note
+     * @return Coupon
+     */
+    protected function issueVoucher(int $cents, string $note): Coupon
+    {
+        $this->coupons ??= new CouponStore();
+
+        $voucher = InMemoryCoupon::voucher($cents)->savingTo($this->coupons);
+        $code = array_shift($this->voucherCodes);
+
+        if ($code !== null) {
+            $voucher->generated = [$code];
+        }
+
+        $voucher->note = $note;
+        $voucher->save();
+
+        return $voucher;
+    }
+
+    /**
+     * Delete the voucher's row and its code from {@see $coupons}.
+     *
+     * @param Coupon $voucher
+     * @return void
+     */
+    protected function withdrawVoucher(Coupon $voucher): void
+    {
+        if ($this->coupons !== null) {
+            unset(
+                $this->coupons->coupons[(int) $voucher->id],
+                $this->coupons->codes[(int) $voucher->id]
+            );
+        }
     }
 
     /**

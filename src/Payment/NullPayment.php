@@ -4,14 +4,16 @@ namespace Tnt\Ecommerce\Payment;
 
 use Tnt\Ecommerce\Contracts\OrderInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
+use Tnt\Ecommerce\Contracts\SupplementsPaymentInterface;
 use Tnt\Ecommerce\Model\Order;
 
 /**
  * The shipped dummy gateway: it charges nobody and reports what the order
  * still owes captured — a live risk in a shop that never got round to payment; set a
- * real gateway before launch. See docs/payment.md.
+ * real gateway before launch. It "takes" a supplement the same way. See
+ * docs/payment.md.
  */
-class NullPayment implements PaymentInterface
+class NullPayment implements PaymentInterface, SupplementsPaymentInterface
 {
     /**
      * @return string
@@ -46,6 +48,29 @@ class NullPayment implements PaymentInterface
                         ? $order->getOutstanding()
                         : $order->getTotal()
                 ),
+            ])
+        );
+    }
+
+    /**
+     * "Take" a supplement: settled on the spot like {@see pay()}, a capture
+     * of $cents under an id minted per call.
+     *
+     * @param OrderInterface $order
+     * @param int $cents
+     * @return PaymentOutcome
+     *
+     * @throws \Random\RandomException If the system has no secure randomness.
+     */
+    public function supplement(
+        OrderInterface $order,
+        int $cents
+    ): PaymentOutcome {
+        $paymentId = 'null_' . bin2hex(random_bytes(8));
+
+        return new PaymentSettled(
+            new PaymentReport($paymentId, PaymentStatus::Paid, [
+                new Movement(EntryKind::Captured, $paymentId, $cents),
             ])
         );
     }

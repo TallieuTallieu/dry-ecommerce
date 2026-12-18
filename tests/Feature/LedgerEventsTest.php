@@ -171,7 +171,7 @@ it('sends nothing for a replayed report', function (): void {
     expect($heard)->toBe([]);
 });
 
-it('sends MoneyReceived for a top-up on a paid order', function (): void {
+it('sends MoneyReceived for a supplement on a paid order', function (): void {
     $heard = [];
     [$order, $ledger] = ledgerHeard($heard);
     reportOn($ledger, $order, PaymentStatus::Paid, [

@@ -9,7 +9,7 @@ use Tnt\Ecommerce\Model\Order;
 
 /**
  * Editing an order is refused while a payment of its total is under way
- * ({@see Order::hasPaymentUnderWay()}), a top-up on a paid order too: the
+ * ({@see Order::hasPaymentUnderWay()}), a supplement on a paid order too: the
  * customer could still pay the old total. Abandon the attempt first. See
  * docs/orders.md#when-an-edit-is-refused.
  */

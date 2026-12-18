@@ -497,6 +497,11 @@ voucher's money until staff put it back on the same voucher with
 [`creditVoucher()`](payment.md#a-canceled-order-with-a-voucher), or credit
 it otherwise. See [Payment](payment.md#vouchers).
 
+**A credit voucher.** Money an order has to give back can go back as a new
+voucher: [`creditAsCoupon()`](payment.md#as-a-voucher) issues one of that
+amount, with a note for staff and a generated code, and books the credit on
+the order. The voucher's History stays empty until it is spent.
+
 A test order is no exception: the package does not stop a voucher on one.
 A shop that wants to refuses the code in its own checkout.
 

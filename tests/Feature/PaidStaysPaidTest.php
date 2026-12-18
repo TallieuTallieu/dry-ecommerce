@@ -6,7 +6,7 @@ declare(strict_types=1);
  * sc-12944: once somebody paid for an order, money decides its payment
  * status. The current attempt's last report decides only while nobody has
  * (Order::isPaidFor()), so a raised total, a late report on an attempt the
- * order was paid around, or a new attempt for the difference (a top-up)
+ * order was paid around, or a new attempt for the difference (a supplement)
  * never takes a paid order back to expired or pending, nor fires Paid again.
  *
  * Everything keeps to memory through InMemoryOrder and InMemoryPaymentLedger.
@@ -119,7 +119,7 @@ it('keeps an order paid in cash paid once its total is raised', function (
     ],
 ]);
 
-it('keeps a paid order paid through a top-up attempt', function (): void {
+it('keeps a paid order paid through a supplement attempt', function (): void {
     // Paid €100, the total raised to €120, a new attempt for the €20: the
     // order stays paid while it runs and when it pays, and Paid fires once.
     $heard = [];
@@ -184,7 +184,7 @@ it('abandons a payment under way on a paid order', function (
     expect($order->hasPaymentUnderWay())->toBeFalse();
     expect($heard)->toBe([Paid::class => 1]);
 })->with([
-    'a top-up' => [
+    'a supplement' => [
         function (InMemoryPaymentLedger $ledger, InMemoryOrder $order): void {
             reportOn($ledger, $order, PaymentStatus::Paid, [
                 new Movement(EntryKind::Captured, 'cap_1', 10000),
