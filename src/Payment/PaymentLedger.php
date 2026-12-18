@@ -15,6 +15,7 @@ use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Discount\CouponType;
 use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
+use Tnt\Ecommerce\Contracts\SupplementsPaymentInterface;
 use Tnt\Ecommerce\Contracts\TaxableInterface;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Events\Order\BalanceChanged;
@@ -34,9 +35,11 @@ use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\OrderItem;
 use Tnt\Ecommerce\Model\PaymentEntry;
+use Tnt\Ecommerce\NoBalanceDue;
 use Tnt\Ecommerce\NotCreditable;
 use Tnt\Ecommerce\NotPlaced;
 use Tnt\Ecommerce\NotRetotalable;
+use Tnt\Ecommerce\NotSupplementable;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\PaymentUnderWay;
 
@@ -66,6 +69,12 @@ class PaymentLedger
      * its own word, so a take never reads as Mollie's `voucher` method.
      */
     public const METHOD_STORE_VOUCHER = PaymentEntry::METHOD_STORE_VOUCHER;
+
+    /**
+     * The provider money given back as a new voucher is filed under
+     * ({@see creditAsCoupon()}), the voucher's code its reference.
+     */
+    public const PROVIDER_COUPON = 'coupon';
 
     private OrderEvents $events;
 
@@ -112,10 +121,10 @@ class PaymentLedger
     }
 
     /**
-     * Record what pay() did for a just-placed order. The attempt becomes the
-     * order's current one; a refusal leaves the order failed and re-placeable,
-     * and on an order nobody paid for gives back what a voucher paid toward
-     * it.
+     * Record what pay() did for a just-placed order, or supplement() for a
+     * paid one. The attempt becomes the order's current one; a refusal
+     * leaves an order nobody paid for failed and re-placeable, and gives
+     * back what a voucher paid toward it. A paid order stays paid.
      *
      * @param Order $order
      * @param string $provider
@@ -142,17 +151,21 @@ class PaymentLedger
                 // Refused before the provider handed out an id: no attempt to
                 // file anything under, so nothing is written to the ledger and
                 // the column says failed on its own — as a refused attempt with
-                // an id would read, unless the order is already paid in full.
+                // an id would read. Once somebody paid for the order, or it is
+                // paid in full, money decides, as derive() reads it: a refused
+                // supplement leaves a paid order paid.
                 // Nobody paid for it: what a voucher paid toward it goes back.
-                if (!self::somebodyPaidFor($order)) {
+                $paidFor = self::somebodyPaidFor($order);
+
+                if (!$paidFor) {
                     $this->giveBack($order, $this->takesFor($order, null));
                 }
 
                 $this->rebalance($order);
                 $this->settle(
                     $order,
-                    $this->isPaidInFull($order)
-                        ? PaymentStatus::Paid
+                    $paidFor || $this->isPaidInFull($order)
+                        ? $this->derive($order)
                         : PaymentStatus::Failed
                 );
 
@@ -329,7 +342,8 @@ class PaymentLedger
      * @param string $provider Who gave it, e.g. `coupon` — not the payment
      *                         gateway's name: the entry is filed under its
      *                         own reference as payment id, and a webhook
-     *                         looks payment ids up per provider.
+     *                         looks payment ids up per provider. To give
+     *                         it as a new voucher, {@see creditAsCoupon()}.
      * @param string $reference Your own id for this credit.
      * @return void
      *
@@ -418,8 +432,111 @@ class PaymentLedger
     }
 
     /**
+     * Start a supplement: a payment for the balance due of a paid order
+     * whose total rose, beside its first payment, through $gateway's
+     * supplement(). Whatever payment is under way is abandoned first
+     * ({@see abandon()}), so one is live at a time; as there, the gateway
+     * bound to the ledger is asked to withdraw it, not $gateway. Money that
+     * lands meanwhile counts: the balance due is read after, and charged
+     * whole. The new attempt is recorded as {@see start()} records a
+     * placement's, and becomes the order's current one: the order keeps
+     * reading paid, and a refusal leaves it so. An earlier supplement stays
+     * findable by its entries; money on it still lands, as a capture, and an
+     * over-payment reads as to give back. Redirects nowhere: the caller
+     * sends the visitor on, or mails a redirect's address. Run it inside
+     * {@see \Tnt\Ecommerce\Order\OrderLock::run()}. See
+     * docs/payment.md#paying-the-balance-due.
+     *
+     * @param Order $order
+     * @param PaymentInterface $gateway
+     * @return PaymentOutcome What supplement() answered.
+     *
+     * @throws NotSupplementable When $gateway is no
+     *                           {@see SupplementsPaymentInterface}; nothing
+     *                           is written then.
+     * @throws NotPlaced For a draft.
+     * @throws AlreadyCanceled If the shop canceled it.
+     * @throws NoBalanceDue Unless the order's payment position is balance
+     *                      due, before or after its payment under way was
+     *                      abandoned.
+     */
+    public function startSupplement(
+        Order $order,
+        PaymentInterface $gateway
+    ): PaymentOutcome {
+        if (!($gateway instanceof SupplementsPaymentInterface)) {
+            throw NotSupplementable::gateway($gateway);
+        }
+
+        // Abandoning sends its events before the supplement is started: a
+        // listener that throws on them stops it before supplement().
+        $due = $this->holding(function () use ($order): int {
+            $order->forgetPaymentEntries();
+
+            if ($order->getState() === OrderState::Draft) {
+                throw NotPlaced::toSupplement($order);
+            }
+
+            if ($order->getState() === OrderState::Canceled) {
+                throw AlreadyCanceled::toSupplement($order);
+            }
+
+            // Refused before anything is abandoned: an order nobody paid
+            // for keeps its checkout.
+            $this->refuseUnlessDue($order);
+
+            $this->abandon($order);
+            $this->recompute($order);
+
+            // The payment under way may have been paid before it was
+            // withdrawn.
+            $this->refuseUnlessDue($order);
+
+            return $order->balanceFromEntries();
+        });
+
+        $outcome = $gateway->supplement($order, $due);
+        $this->start($order, $gateway->provider(), $outcome);
+
+        return $outcome;
+    }
+
+    /**
+     * Refuse a supplement unless the entries put the order at balance due.
+     *
+     * @param Order $order
+     * @return void
+     *
+     * @throws NoBalanceDue
+     */
+    private function refuseUnlessDue(Order $order): void
+    {
+        $order->forgetPaymentEntries();
+
+        $position = PaymentPosition::of(
+            $this->derive($order),
+            $order->balanceFromEntries(),
+            $order->getState()
+        );
+
+        match ($position) {
+            PaymentPosition::BalanceDue => null,
+            PaymentPosition::PartiallyRefunded
+                => throw NoBalanceDue::partiallyRefunded($order),
+            PaymentPosition::Paid,
+            PaymentPosition::ToGiveBack,
+            PaymentPosition::Canceled
+                => throw NoBalanceDue::nothingDue($order),
+            PaymentPosition::Open,
+            PaymentPosition::NotPaid,
+            PaymentPosition::Refunded
+                => throw NoBalanceDue::notPaidFor($order),
+        };
+    }
+
+    /**
      * End the order's payment under way ({@see Order::hasPaymentUnderWay()}),
-     * a top-up on a paid order included, so a restart or a payment outside
+     * a supplement on a paid order included, so a restart or a payment outside
      * the gateway does not leave it open. A
      * gateway that can withdraw it ({@see CancelsPaymentInterface}) is asked
      * to, and what it reports is applied: paid meanwhile lands as paid,
@@ -668,6 +785,88 @@ class PaymentLedger
     }
 
     /**
+     * Give money back as a new voucher: issue a voucher of $cents with
+     * $note ({@see issueVoucher()}), its code generated, then book it as a
+     * `credited` under {@see PROVIDER_COUPON}, its reference the voucher's
+     * code — filed under that code as payment id, like {@see credit()}. The
+     * entry carries no coupon: it moves the order's money, not the voucher's
+     * balance, so the voucher's History stays empty until it is spent. The
+     * voucher is saved first; when the entry cannot be written it is
+     * withdrawn again ({@see withdrawVoucher()}). Announces {@see Credited},
+     * then recomputes: {@see BalanceChanged}. For a placed or canceled
+     * order, and never more than it has to give back: the balance below 0.
+     * Run it inside {@see \Tnt\Ecommerce\Order\OrderLock::run()}. See
+     * docs/payment.md#credits.
+     *
+     * @param Order $order
+     * @param int $cents Above 0, at most what is to give back.
+     * @param string $note The voucher's note, for staff.
+     * @return Coupon The voucher, saved, with its code.
+     *
+     * @throws NotPlaced For a draft.
+     * @throws NotCreditable For 0 cents or less, an order with nothing to
+     *                       give back, or more than it has.
+     * @throws \Throwable What saving the voucher or writing the entry threw.
+     */
+    public function creditAsCoupon(
+        Order $order,
+        int $cents,
+        string $note
+    ): Coupon {
+        return $this->holding(function () use ($order, $cents, $note): Coupon {
+            $order->forgetPaymentEntries();
+
+            if ($order->getState() === OrderState::Draft) {
+                throw NotPlaced::toCredit($order);
+            }
+
+            if ($cents <= 0) {
+                throw NotCreditable::notAnAmount($order, $cents);
+            }
+
+            $toGiveBack = -$order->balanceFromEntries();
+
+            if ($toGiveBack <= 0) {
+                throw NotCreditable::nothingToGiveBack($order);
+            }
+
+            if ($cents > $toGiveBack) {
+                throw NotCreditable::moreThanToGiveBack(
+                    $order,
+                    $cents,
+                    $toGiveBack
+                );
+            }
+
+            $voucher = $this->issueVoucher($cents, $note);
+            $code = $voucher->get_code();
+
+            $entry = $this->entry(
+                $order,
+                self::PROVIDER_COUPON,
+                $code,
+                EntryKind::Credited
+            );
+            $entry->amount = $cents;
+            $entry->reference = $code;
+
+            try {
+                $this->write($entry);
+            } catch (Throwable $thrown) {
+                // Not booked, so not given.
+                $this->withdrawVoucher($voucher);
+
+                throw $thrown;
+            }
+
+            $this->announce($order, $entry);
+            $this->recompute($order);
+
+            return $voucher;
+        });
+    }
+
+    /**
      * Record money taken outside the gateway — cash at the counter, a bank
      * transfer — as a capture under {@see PROVIDER_MANUAL}, then recompute:
      * it pays the order and dispatches as any capture does. Filed under its
@@ -718,8 +917,9 @@ class PaymentLedger
      * in another request, rewrites the balance alone. Moves no status and
      * writes no money, but for one thing: on an order nobody paid for, the
      * call that canceled it gives a voucher's takes back. Record what goes
-     * back next: a refund through the gateway, {@see credit()} for a
-     * discount code, or {@see creditVoucher()} for a voucher's take. See
+     * back next: a refund through the gateway, {@see creditAsCoupon()} for
+     * a new voucher, {@see credit()} for a discount code, or
+     * {@see creditVoucher()} for a voucher's take. See
      * docs/orders.md#canceling-an-order.
      *
      * @param Order $order
@@ -1111,7 +1311,7 @@ class PaymentLedger
 
         // A re-placed order awaiting payment, or a fresh attempt: the old
         // attempts' money does not describe it. Once somebody paid for it, a
-        // later attempt (a top-up) or report does not take it back.
+        // later attempt (a supplement) or report does not take it back.
         if ($attempt !== null && !$paidFor) {
             return $attempt;
         }
@@ -1385,7 +1585,7 @@ class PaymentLedger
      * A voucher's takes on the order paired with an attempt, not given back:
      * those booked after the attempt before it started, up to its own start;
      * with no attempt named, those after the last one started. A take that
-     * paid the order whole belongs to no attempt: a top-up started after it
+     * paid the order whole belongs to no attempt: a supplement started after it
      * comes to nothing without giving it back.
      *
      * @param Order $order
@@ -1660,6 +1860,36 @@ class PaymentLedger
             $amount,
             $coupon
         );
+    }
+
+    /**
+     * Issue the voucher {@see creditAsCoupon()} gives: a voucher of $cents
+     * with $note, saved, its code generated. A test seam like
+     * {@see write()}.
+     *
+     * @param int $cents
+     * @param string $note
+     * @return Coupon
+     */
+    protected function issueVoucher(int $cents, string $note): Coupon
+    {
+        $voucher = Coupon::voucher($cents);
+        $voucher->note = $note;
+        $voucher->save();
+
+        return $voucher;
+    }
+
+    /**
+     * Delete a voucher {@see issueVoucher()} just issued, and its code, when
+     * its credit could not be written. A test seam like {@see write()}.
+     *
+     * @param Coupon $voucher
+     * @return void
+     */
+    protected function withdrawVoucher(Coupon $voucher): void
+    {
+        $voucher->deleteWithCode();
     }
 
     /**

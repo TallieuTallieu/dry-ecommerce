@@ -498,7 +498,7 @@ it('refuses to edit a canceled order', function (): void {
 });
 
 it(
-    'refuses to edit an order with a payment under way, a top-up too',
+    'refuses to edit an order with a payment under way, a supplement too',
     function (): void {
         /** @var list<OrderEvent> $heard */
         $heard = [];
@@ -533,7 +533,7 @@ it(
             'fake',
             new \Tnt\Ecommerce\Payment\PaymentRedirect(
                 'tr_top_up',
-                'https://pay.example/top-up'
+                'https://pay.example/supplement'
             )
         );
 

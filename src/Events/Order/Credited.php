@@ -6,9 +6,11 @@ use Tnt\Ecommerce\Contracts\OrderInterface;
 use Tnt\Ecommerce\Model\PaymentEntry;
 
 /**
- * {@see \Tnt\Ecommerce\Payment\PaymentLedger::credit()} wrote a credit:
- * money given back other than by a refund. Crediting the same reference
- * again writes nothing and sends nothing. See docs/events.md.
+ * {@see \Tnt\Ecommerce\Payment\PaymentLedger::credit()},
+ * {@see \Tnt\Ecommerce\Payment\PaymentLedger::creditAsCoupon()} or
+ * {@see \Tnt\Ecommerce\Payment\PaymentLedger::creditVoucher()} wrote a
+ * credit: money given back other than by a refund. Crediting the same
+ * reference again writes nothing and sends nothing. See docs/events.md.
  */
 class Credited extends OrderEvent
 {

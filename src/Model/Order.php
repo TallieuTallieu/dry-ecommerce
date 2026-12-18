@@ -905,7 +905,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
      * covered the order does ({@see
      * \Tnt\Ecommerce\Payment\PaymentLedger::takeVoucher()}); a partial one
      * reports nothing. Somebody paid for the order then, whatever its total
-     * or a later attempt (a top-up) says. See docs/payment.md#vouchers.
+     * or a later attempt (a supplement) says. See docs/payment.md#vouchers.
      *
      * @return bool
      */
@@ -1013,7 +1013,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
 
     /**
      * Whether the order reads `pending` with a current attempt: it carries
-     * one, and its payment status is pending. A top-up on a paid order reads
+     * one, and its payment status is pending. A supplement on a paid order reads
      * `paid`, so it is none; {@see hasPaymentUnderWay()} sees it.
      *
      * @return bool
@@ -1029,7 +1029,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
      * ledger rather than the status: the order carries one, it captured
      * nothing of its own, it was not abandoned, and its last report is
      * pending (or there is none yet). Unlike {@see hasLiveAttempt()} it
-     * also sees an attempt on a paid order, a top-up, which leaves the
+     * also sees an attempt on a paid order, a supplement, which leaves the
      * status `paid`.
      *
      * @return bool

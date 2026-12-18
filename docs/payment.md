@@ -94,19 +94,19 @@ ask.
 | `card_label` | The card's brand, on a `captured` entry whose provider named one.       |
 | `coupon`     | The voucher, on a `voucher` entry. See [Vouchers](#vouchers).           |
 
-| Kind                  | Written when                                                                                                                                         |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `attempt_started`     | `pay()` answered with a payment id. The first entry of every attempt.                                                                                |
-| `status_reported`     | A report's status differs from that attempt's last reported status, or a [voucher's take](#vouchers) paid the order whole.                           |
-| `captured`            | Money arrived.                                                                                                                                       |
-| `refunded`            | Money went back.                                                                                                                                     |
-| `refund_reversed`     | A refund was undone.                                                                                                                                 |
-| `chargeback`          | The customer's bank took the money back.                                                                                                             |
-| `chargeback_reversed` | A chargeback was undone.                                                                                                                             |
-| `credited`            | Money went back other than by a refund. See [Credits](#credits).                                                                                     |
-| `unknown_payment`     | A webhook named a payment id no attempt carries.                                                                                                     |
-| `attempt_abandoned`   | The shop ended the payment under way, a top-up included, where the provider said nothing of it. See [Abandoning an attempt](#abandoning-an-attempt). |
-| `capture_reversed`    | A capture was undone: a voucher's take given back. Every reader takes the capture as never made. See [Vouchers](#vouchers).                          |
+| Kind                  | Written when                                                                                                                                             |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attempt_started`     | `pay()` answered with a payment id. The first entry of every attempt.                                                                                    |
+| `status_reported`     | A report's status differs from that attempt's last reported status, or a [voucher's take](#vouchers) paid the order whole.                               |
+| `captured`            | Money arrived.                                                                                                                                           |
+| `refunded`            | Money went back.                                                                                                                                         |
+| `refund_reversed`     | A refund was undone.                                                                                                                                     |
+| `chargeback`          | The customer's bank took the money back.                                                                                                                 |
+| `chargeback_reversed` | A chargeback was undone.                                                                                                                                 |
+| `credited`            | Money went back other than by a refund. See [Credits](#credits).                                                                                         |
+| `unknown_payment`     | A webhook named a payment id no attempt carries.                                                                                                         |
+| `attempt_abandoned`   | The shop ended the payment under way, a supplement included, where the provider said nothing of it. See [Abandoning an attempt](#abandoning-an-attempt). |
+| `capture_reversed`    | A capture was undone: a voucher's take given back. Every reader takes the capture as never made. See [Vouchers](#vouchers).                              |
 
 **An attempt** is the set of entries sharing a `payment_id`. There is no
 attempts table. `ecommerce_order.payment_id` stays as the pointer to the
@@ -145,8 +145,9 @@ $order->getOutstanding(); // max(0, balance)
 The order reads its entries once and remembers them, so `getNet()` and its
 siblings, `hasCapture()` and `PaymentLedger::derive()` cost one query
 between them. Every `PaymentLedger` entry point (`start()`, `apply()`,
-`credit()`, `receive()`, `abandon()`, `restart()`, `cancel()`,
-`recompute()`, `rebalance()`, `retotal()`) first calls
+`credit()`, `creditAsCoupon()`, `receive()`, `abandon()`, `restart()`,
+`startSupplement()`, `cancel()`, `recompute()`, `rebalance()`, `retotal()`)
+first calls
 `$order->forgetPaymentEntries()`, so rows another request wrote, such as a
 webhook's, still count. Outside the
 ledger the memo can be stale: a second instance of the same row in the same
@@ -406,17 +407,17 @@ is 0 − net. The money kept is what the shop gives back.
 ```php
 $ledger->cancel($order); // balance −net, position Canceled
 $order->getToGiveBack(); // net
-$ledger->credit($order, 10000, 'coupon', $code); // balance 0
+$ledger->creditAsCoupon($order, 10000, 'Order canceled'); // balance 0, a new €100 voucher
 ```
 
 €100 paid, then canceled:
 
-| After                                | Net | Balance | Status     | Position |
-| ------------------------------------ | --- | ------- | ---------- | -------- |
-| `cancel()`                           | 100 | −100    | `paid`     | Canceled |
-| `credit()` of €100 (a discount code) | 0   | 0       | `paid`     | Canceled |
-| or a refund of €100, once reported   | 0   | 0       | `refunded` | Canceled |
-| or a credit of €40                   | 60  | −60     | `paid`     | Canceled |
+| After                              | Net | Balance | Status     | Position |
+| ---------------------------------- | --- | ------- | ---------- | -------- |
+| `cancel()`                         | 100 | −100    | `paid`     | Canceled |
+| `creditAsCoupon()` of €100         | 0   | 0       | `paid`     | Canceled |
+| or a refund of €100, once reported | 0   | 0       | `refunded` | Canceled |
+| or a credit of €40                 | 60  | −60     | `paid`     | Canceled |
 
 - **The status does not move.** `cancel()` neither derives nor moves
   `payment_status`; it dispatches `Canceled` (after `BalanceChanged` when
@@ -470,8 +471,36 @@ writes one `credited` entry, dispatches `Credited` with it, and recomputes.
   is filed under its reference as `payment_id`. Name a provider that is not
   the gateway's (`coupon`, not `mollie`): a webhook looks payment ids up per
   provider.
-- **The project still issues the code.** The ledger records that the money
-  went back; making the discount code is the project's.
+- **`credit()` makes no code.** It records that the money went back. To
+  give it as a voucher, use `creditAsCoupon()`, below.
+
+### As a voucher
+
+```php
+$voucher = $ledger->creditAsCoupon($order, 2000, 'Line removed'); // a new €20 voucher
+$voucher->get_code(); // the code to send the customer
+```
+
+`creditAsCoupon(Order $order, int $cents, string $note): Coupon` gives money
+back as a new [voucher](discounts.md#vouchers) of `$cents`, its note
+`$note`, its code generated. It writes one `credited` entry under the
+provider `coupon` (`PaymentLedger::PROVIDER_COUPON`), its reference the
+voucher's code. It dispatches `Credited`, then `BalanceChanged`, and returns
+the voucher, saved.
+
+- **Only what is to give back.** A placed or canceled order, and `$cents`
+  above 0 and at most what the order has to give back: its balance below 0. More, or an order with nothing to give back, throws `NotCreditable`;
+  a draft throws `NotPlaced`.
+- **The package names the provider.** You pass none: it is
+  `PaymentLedger::PROVIDER_COUPON`, a word the Ledger already translates.
+- **The voucher's History stays empty.** The entry carries no `coupon`: it
+  lowers the order's net, not the voucher's balance. The voucher's
+  [History](admin.md#coupons) shows its takes once it is spent.
+- **The voucher first.** It is saved before the entry is written. When the
+  entry cannot be written, the voucher and its code are deleted again, and
+  the exception goes on.
+- **Run it under the lock.** Inside `OrderLock::run()`, as an edit: two
+  staff members giving back at once would each see the whole sum to give.
 
 ## Paying again
 
@@ -504,13 +533,63 @@ $outcome = $ledger->restart($order, $gateway); // PaymentRedirect, PaymentSettle
 - **It redirects nowhere.** It returns what `pay()` answered: send the
   visitor to a `PaymentRedirect`'s `checkoutUrl`, or mail it.
 
+## Paying the balance due
+
+A paid order whose total rose since has a balance due. A **supplement** is
+a payment for it, beside the order's first payment. The order keeps its
+first payment, and reads `paid` throughout.
+
+```php
+$lock->run($order, function (Order $order) use ($ledger, $gateway) {
+    return $ledger->startSupplement($order, $gateway); // PaymentRedirect, PaymentSettled or PaymentRefused
+});
+```
+
+`startSupplement(Order $order, PaymentInterface $gateway): PaymentOutcome`
+calls the gateway's `supplement($order, $cents)` for the whole balance due,
+and records the outcome through `start()`.
+
+- **The gateway must supplement.** Only a gateway that implements
+  [`SupplementsPaymentInterface`](#supplement-charge-the-balance-due-optionally)
+  can. Another throws `NotSupplementable`, before anything is written.
+  `pay()` is never used instead: it charges what the order owes against its
+  total.
+- **Only a balance due.** A draft throws `NotPlaced`, a canceled order
+  `AlreadyCanceled`. Any position other than BalanceDue throws
+  `NoBalanceDue`: an order nobody paid for (pay it again with
+  [`restart()`](#paying-again)), a partially refunded one (its balance does
+  not say what is due), or one with nothing due.
+- **One at a time.** Whatever payment is under way, an earlier supplement
+  included, is [abandoned](#abandoning-an-attempt) first. As there, the
+  ledger asks its own gateway to withdraw it, not the one you pass. If it
+  turns out paid meanwhile, that money lands, and with nothing left due
+  `startSupplement()` throws `NoBalanceDue`. Its events go out before
+  `supplement()` is called.
+- **The supplement becomes the current attempt.** `payment_id` points at
+  it. So `OrderRepository::byPaymentId()` finds the order by the
+  supplement's id, and no longer by the first payment's. Money on any
+  attempt counts, and `getPaymentMethod()` answers the latest capture's
+  method: the supplement's, once it is paid.
+- **Paid stays paid.** The order reads `paid` while the supplement runs,
+  when it pays, and when it comes to nothing. It fires no second `Paid`. A
+  refusal, with an id or without, leaves it `paid`.
+- **An earlier one still lands.** Every attempt stays findable by its
+  entries, so the webhook still finds an earlier supplement. Money on it
+  lands as a capture, and over-payment reads as
+  [to give back](#the-balance). The ledger does not abandon the newer one
+  then: a shop's `BalanceChanged` listener may call `abandon()`.
+- **Run it under the lock.** Inside `OrderLock::run()`, so two requests do
+  not start two supplements at once.
+- **It redirects nowhere.** It returns what `supplement()` answered: send
+  the visitor to a `PaymentRedirect`'s `checkoutUrl`, or mail it.
+
 ## Abandoning an attempt
 
 `abandon($order)` ends the order's payment under way
 (`Order::hasPaymentUnderWay()`: a current attempt that captured nothing, was
 not abandoned, and last reported `pending`). Without one it does nothing. A
-top-up attempt on a paid order counts: the order keeps reading `paid`, and
-abandoning it moves no status.
+[supplement](#paying-the-balance-due) on a paid order counts: the order
+keeps reading `paid`, and abandoning it moves no status.
 
 A gateway that can withdraw a payment at its provider implements the
 optional `CancelsPaymentInterface`:
@@ -645,7 +724,7 @@ ends its payment, so the order owes its whole total again:
 
 An order somebody paid for keeps its take: paid meanwhile, by the gateway or
 [outside it](#money-outside-the-gateway), the voucher paid its part. A take
-that paid the order whole belongs to no attempt: a top-up that comes to
+that paid the order whole belongs to no attempt: a supplement that comes to
 nothing leaves it standing.
 
 **Re-placing.** While its payment is under way, a voucher's take does not
@@ -662,7 +741,7 @@ re-placeable.
 `status_reported` `paid` under its reference, the voucher's own report.
 `Order::isPaidByVoucher()` reads it: somebody paid for that order, so it
 stays `paid` once its total is raised, through a credit, a recompute or a
-[top-up](#deriving-the-status), and stays not re-placeable. A partial take
+[supplement](#paying-the-balance-due), and stays not re-placeable. A partial take
 reports nothing, so the gateway's attempt decides until its money arrives.
 Given back, the take no longer counts, its report with it.
 
@@ -802,7 +881,7 @@ Once somebody has paid,
 money decides whatever the current attempt says. An order paid around its
 attempt (the link expired, the customer paid cash) whose total is then
 raised stays `paid` when a later report, a credit or part of the difference
-recomputes it; a new attempt for the difference (a top-up) leaves it `paid`
+recomputes it; a new attempt for the difference (a supplement) leaves it `paid`
 while it runs and when it pays. Neither moves the status, so neither fires
 `PaymentExpired` or a second `Paid`.
 
@@ -1012,6 +1091,26 @@ payment, so [abandoning](#abandoning-an-attempt) it really stops it taking
 money. Cancel it at the provider and report it as `reportOf()` would,
 including a capture when it was paid first. Return `null` when the provider
 says nothing; throw when it cannot be asked.
+
+### supplement(): charge the balance due, optionally
+
+Implement `SupplementsPaymentInterface` when the shop asks for the balance
+due of an edited order ([Paying the balance due](#paying-the-balance-due)):
+
+```php
+interface SupplementsPaymentInterface
+{
+    public function supplement(
+        OrderInterface $order,
+        int $cents
+    ): PaymentOutcome;
+}
+```
+
+Create a new payment of `$cents` at the provider and answer as `pay()`
+does. The ledger records it as a new attempt under its id, so the webhook
+finds it as any other: create a payment the provider reports on under that
+id, not a link to one. `NullPayment` settles it on the spot.
 
 ### isTestMode(): say it runs on test, optionally
 

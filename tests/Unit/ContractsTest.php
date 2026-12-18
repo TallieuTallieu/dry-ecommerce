@@ -40,6 +40,7 @@ $contracts = [
     Tnt\Ecommerce\Contracts\RefusesCouponInterface::class,
     Tnt\Ecommerce\Contracts\ShopInterface::class,
     Tnt\Ecommerce\Contracts\StockWorkerInterface::class,
+    Tnt\Ecommerce\Contracts\SupplementsPaymentInterface::class,
     Tnt\Ecommerce\Contracts\TaxableInterface::class,
     Tnt\Ecommerce\Contracts\TaxRateInterface::class,
     Tnt\Ecommerce\Contracts\TestModeInterface::class,
