@@ -78,7 +78,7 @@ class OrderRepository extends Repository
         int $id,
         string $class = Order::class
     ): ?Order {
-        foreach (Models::resolve($class)::query($sql, $id) as $order) {
+        foreach ($class::query($sql, $id) as $order) {
             return $order instanceof Order ? $order : null;
         }
 

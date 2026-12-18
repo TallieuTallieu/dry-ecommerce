@@ -153,9 +153,7 @@ final class Models
         }
 
         foreach ($map as $package => $class) {
-            $declaring = (new ReflectionProperty($class, 'special_fields'))
-                ->getDeclaringClass()
-                ->getName();
+            $declaring = self::declaringClass($class);
 
             // A project class between the package's and dry's is the one
             // place left: the package's own was written above.
@@ -183,10 +181,7 @@ final class Models
     public static function reset(): void
     {
         foreach (self::$snapshots as $class => $fields) {
-            (new ReflectionProperty($class, 'special_fields'))->setValue(
-                null,
-                $fields
-            );
+            self::write($class, $fields);
         }
 
         self::$snapshots = [];
@@ -272,9 +267,21 @@ final class Models
      */
     private static function declares(string $class): bool
     {
+        return self::declaringClass($class) === $class;
+    }
+
+    /**
+     * The class whose `$special_fields` a class reads: itself, or the
+     * parent it inherits them from.
+     *
+     * @param class-string<Model> $class
+     * @return class-string
+     */
+    private static function declaringClass(string $class): string
+    {
         return (new ReflectionProperty($class, 'special_fields'))
             ->getDeclaringClass()
-            ->getName() === $class;
+            ->getName();
     }
 
     /**

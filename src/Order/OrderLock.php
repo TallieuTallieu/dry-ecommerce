@@ -132,7 +132,7 @@ class OrderLock
      */
     protected function lock(int $id, string $class = Order::class): ?Order
     {
-        return OrderRepository::create()->lock($id, Models::resolve($class));
+        return OrderRepository::create()->lock($id, $class);
     }
 
     /**
