@@ -5,6 +5,19 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.39.0 - 2026-12-18
+
+### Features
+
+- **ecommerce:** Vouchers in the coupon admin
+- **ecommerce:** Give a voucher its money back when its order isn't paid
+- **ecommerce:** A voucher coupon type that pays
+
+### Other changes
+
+- Merge the voucher branch into the give-back branch: store_voucher and the revision renumbering
+- Merge the give-back branch into the voucher admin branch: store_voucher, the order log's words and revisions
+
 ## 3.38.0 - 2026-12-18
 
 ### Features
