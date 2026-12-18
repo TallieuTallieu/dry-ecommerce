@@ -27,3 +27,9 @@ that to every listener would fail silently.
 - Edited totals still take two calls; they could follow this pattern later.
   `retotal()` now does so for the package's own edit: one write of the totals
   and the balance. A project's own totals still use `rebalance()`.
+- Since 2026-12-18 a cancel can also give a voucher's take back. On an order
+  nobody paid for, the call that canceled it writes a second time: the
+  give-back's entry, the voucher's balance and the balance again. The state
+  and the balance still land in the one UPDATE first, and only that call
+  gives back. Run it inside `OrderLock::run()`, one transaction, so a crash
+  between the two writes leaves neither.
