@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.41.0 - 2026-12-18
+
+### Features
+
+- **ecommerce:** Let the webhook ask the gateway to translate a payment id it doesn't know
+
 ## 3.40.0 - 2026-12-18
 
 ### Features
