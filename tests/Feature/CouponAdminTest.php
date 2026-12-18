@@ -269,6 +269,24 @@ it('lists a coupon\'s redemptions on a page of their own', function (): void {
     expect($manager->subpages[0]->offers_to_save())->toBeFalse();
 });
 
+it(
+    'lists no redemptions for a voucher, which pays rather than takes off',
+    function (): void {
+        $redemptions = (new CouponManager())->subpages[0];
+        assert($redemptions instanceof SubPage);
+
+        expect(
+            $redemptions->visible_when?->evaluate(Coupon::voucher(5000))
+        )->toBeFalse();
+        expect(
+            $redemptions->visible_when?->evaluate(Coupon::fixed(5000))
+        )->toBeTrue();
+        expect(
+            $redemptions->visible_when?->evaluate(Coupon::percentage('5'))
+        )->toBeTrue();
+    }
+);
+
 it('writes nothing on the redemptions list', function (): void {
     expect((new CouponRedemptionManager())->actions)->toBe([]);
 });
@@ -309,6 +327,9 @@ it(
         expect($manager->actions)->toBe([]);
         expect($manager->index->row_action)->toBeNull();
         // Not the `status_reported` a take paying the order whole writes.
+        expect(VoucherHistoryManager::KINDS)->not->toContain(
+            EntryKind::StatusReported
+        );
         expect($manager->where)->toBe([
             '`kind` IN (\'captured\', \'capture_reversed\', \'credited\')',
         ]);

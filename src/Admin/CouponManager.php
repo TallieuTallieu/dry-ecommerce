@@ -161,7 +161,11 @@ class CouponManager extends Manager
                 InlineManager::create(new CouponRedemptionManager())
                     ->set_foreign_key('coupon')
                     ->set_title('Redemptions'),
-            ]))->set_save_button(false)
+            ]))
+                ->set_save_button(false)
+                // A voucher pays rather than takes off: its History holds
+                // what it moved.
+                ->set_visible_when(Expr::or_($isPercentage, $isFixed))
         );
 
         $history = VoucherHistoryManager::word('title');

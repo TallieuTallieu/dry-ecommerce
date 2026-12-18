@@ -316,8 +316,8 @@ does.
 
 **Redemptions**, a page of the coupon's own: every order it was spent on, with
 the amount the order took off and what the coupon could not cover
-(`claimed` while a redemption is unsettled). Read-only. A voucher has none:
-it pays rather than takes off.
+(`claimed` while a redemption is unsettled). Read-only. Not listed for a
+voucher: it pays rather than takes off.
 
 **History**, a page of a voucher's own, listed for vouchers only: its
 [ledger](payment.md#vouchers) entries, by the entry's `coupon` column, newest

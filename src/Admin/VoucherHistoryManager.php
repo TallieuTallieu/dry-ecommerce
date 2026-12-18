@@ -24,6 +24,17 @@ use Tnt\Ecommerce\Payment\EntryKind;
  */
 class VoucherHistoryManager extends Manager
 {
+    /**
+     * The entries that move a voucher's balance: a take lowers it, the others
+     * put it back. Not the `status_reported` a take paying its order whole
+     * also files under the coupon.
+     */
+    public const KINDS = [
+        EntryKind::Captured,
+        EntryKind::CaptureReversed,
+        EntryKind::Credited,
+    ];
+
     public function __construct()
     {
         parent::__construct(PaymentEntry::class, [
@@ -32,11 +43,18 @@ class VoucherHistoryManager extends Manager
             'singular' => self::word('singular'),
             'plural' => self::word('plural'),
             'icon' => Module::ICON_RECEIPT,
-            // The entries that move a voucher's balance: not the
-            // `status_reported` a take paying its order whole also files
-            // under the coupon.
             'where' => [
-                "`kind` IN ('captured', 'capture_reversed', 'credited')",
+                '`kind` IN (' .
+                implode(
+                    ', ',
+                    array_map(
+                        static fn(
+                            EntryKind $kind
+                        ): string => "'{$kind->value}'",
+                        self::KINDS
+                    )
+                ) .
+                ')',
             ],
         ]);
 
