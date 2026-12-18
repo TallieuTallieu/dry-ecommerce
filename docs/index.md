@@ -29,6 +29,7 @@ rather than guessed at.
 | [Tax](tax.md)                         | Rates, and the one fact the package cannot infer: whether your prices include them.  |
 | [Payment](payment.md)                 | The payment ledger, the gateway contract, and why the default charges nobody.        |
 | [Events](events.md)                   | The order events: when they go out, in what order, and what a listener's throw does. |
+| [Order log](order-log.md)             | A line per order event, opt-in, and the shop's own lines, read-only on the order.    |
 | [Admin](admin.md)                     | The read-only Ledger screen, and the one line that turns it on.                      |
 
 ## Migrating from 1.x

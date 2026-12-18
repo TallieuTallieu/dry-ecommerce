@@ -8,6 +8,7 @@ use dry\admin\Portal;
 use Oak\Contracts\Config\RepositoryInterface;
 use Oak\Contracts\Console\KernelInterface;
 use Oak\Contracts\Container\ContainerInterface;
+use Oak\Contracts\Logger\LoggerInterface;
 use Oak\Migration\MigrationManager;
 use Oak\Migration\Migrator;
 use Oak\ServiceProvider;
@@ -37,6 +38,7 @@ use Tnt\Ecommerce\Contracts\UserResolverInterface;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Fulfillment\CartAttributeStorage;
 use Tnt\Ecommerce\Order\OrderLock;
+use Tnt\Ecommerce\Order\OrderLog;
 use Tnt\Ecommerce\Order\RandomOrderReference;
 use Tnt\Ecommerce\Payment\HttpRedirector;
 use Tnt\Ecommerce\Payment\NullPayment;
@@ -70,6 +72,7 @@ use Tnt\Ecommerce\Revisions\CreateCustomerTable;
 use Tnt\Ecommerce\Revisions\CreateDiscountCodeTable;
 use Tnt\Ecommerce\Revisions\CreateFulfillmentMethodTable;
 use Tnt\Ecommerce\Revisions\CreateOrderItemTable;
+use Tnt\Ecommerce\Revisions\CreateOrderLogTable;
 use Tnt\Ecommerce\Revisions\CreateOrderTable;
 use Tnt\Ecommerce\Revisions\CreateOrderSequenceTable;
 use Tnt\Ecommerce\Revisions\CreatePaymentEntryTable;
@@ -147,6 +150,7 @@ class EcommerceServiceProvider extends ServiceProvider
                 AddCanceledAtToOrderTable::class,
                 AddReductionAndTitleToOrderItemTable::class,
                 AddDeliveryVatAndDiscountPercentageToOrderTable::class,
+                CreateOrderLogTable::class,
                 AddVoucherToCartTable::class,
                 AddCouponToPaymentEntry::class,
             ]);
@@ -282,6 +286,23 @@ class EcommerceServiceProvider extends ServiceProvider
         // would open a second transaction inside the first.
         $app->singleton(OrderLock::class, OrderLock::class);
 
+        // The order log. The table is always there; the package writes its
+        // own lines only once `ecommerce.order_log` is true. Its logger is
+        // built only to report a failure: every order event resolves the
+        // log, and a logger that cannot be built must not stop one. See
+        // docs/order-log.md.
+        $app->singleton(
+            OrderLog::class,
+            static fn(): OrderLog => new OrderLog(
+                $config->get('ecommerce.order_log') === true,
+                static fn(): ?LoggerInterface => $app->has(
+                    LoggerInterface::class
+                )
+                    ? self::logger($app)
+                    : null
+            )
+        );
+
         // Who is signed in. The default answers "nobody" — correct for a shop
         // with no accounts.
         $app->singleton(
@@ -312,6 +333,18 @@ class EcommerceServiceProvider extends ServiceProvider
 
         // StockWorkerInterface is deliberately not bound: a worker cannot be
         // built without being told which stock it counts.
+    }
+
+    /**
+     * @param ContainerInterface $app
+     * @return LoggerInterface
+     */
+    private static function logger(ContainerInterface $app): LoggerInterface
+    {
+        /** @var LoggerInterface $logger */
+        $logger = $app->get(LoggerInterface::class);
+
+        return $logger;
     }
 
     /**

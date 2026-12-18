@@ -105,8 +105,8 @@ writes the state `canceled`, `canceled_at` and the balance, and dispatches
   [`OrderLock::run()`](#locking-an-order) the events go out after the
   commit, as every order event does; see [Events](events.md).
 - **Why and who, on the event.** `$reason` and `$by` are free text, kept on
-  `Canceled` (`getReason()`, `getBy()`) and not in a column: a shop that
-  wants them later writes them down from its listener. `getCanceledAt()`
+  `Canceled` (`getReason()`, `getBy()`) and not on the order: the
+  [order log](order-log.md), once on, keeps them on its `canceled` line. `getCanceledAt()`
   on the event is the `canceled_at` written.
 - **`canceled_at`.** `Order::getCanceledAt()` reads it, `null` while the
   order stands. An order canceled before the column existed reads `null`
