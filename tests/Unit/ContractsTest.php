@@ -11,26 +11,32 @@ declare(strict_types=1);
  * FulfillmentAttributesTest.
  */
 
-it('autoloads every public contract', function (string $contract): void {
-    expect(interface_exists($contract))->toBeTrue();
-})->with([
+$contracts = [
     Tnt\Ecommerce\Contracts\AddressInterface::class,
     Tnt\Ecommerce\Contracts\AttributeStorageAwareInterface::class,
     Tnt\Ecommerce\Contracts\AttributeStorageInterface::class,
     Tnt\Ecommerce\Contracts\BuyableInterface::class,
+    Tnt\Ecommerce\Contracts\CancelsPaymentInterface::class,
     Tnt\Ecommerce\Contracts\CartInterface::class,
     Tnt\Ecommerce\Contracts\CartItemInterface::class,
     Tnt\Ecommerce\Contracts\CartStorageInterface::class,
     Tnt\Ecommerce\Contracts\CouponInterface::class,
     Tnt\Ecommerce\Contracts\CustomerInterface::class,
+    Tnt\Ecommerce\Contracts\DiscountableByCouponInterface::class,
     Tnt\Ecommerce\Contracts\DiscountableInterface::class,
     Tnt\Ecommerce\Contracts\FulfillmentInterface::class,
     Tnt\Ecommerce\Contracts\HasAddressesInterface::class,
     Tnt\Ecommerce\Contracts\HasStockInterface::class,
+    Tnt\Ecommerce\Contracts\HasVariantsInterface::class,
+    Tnt\Ecommerce\Contracts\HoldsVoucherInterface::class,
+    Tnt\Ecommerce\Contracts\LedgerPortalInterface::class,
     Tnt\Ecommerce\Contracts\OrderInterface::class,
     Tnt\Ecommerce\Contracts\OrderItemInterface::class,
+    Tnt\Ecommerce\Contracts\OrderReferenceInterface::class,
+    Tnt\Ecommerce\Contracts\PaymentGatewayInterface::class,
     Tnt\Ecommerce\Contracts\PaymentInterface::class,
     Tnt\Ecommerce\Contracts\ReachesDeliveryInterface::class,
+    Tnt\Ecommerce\Contracts\RedirectorInterface::class,
     Tnt\Ecommerce\Contracts\RefusesCouponInterface::class,
     Tnt\Ecommerce\Contracts\ShopInterface::class,
     Tnt\Ecommerce\Contracts\StockWorkerInterface::class,
@@ -39,7 +45,25 @@ it('autoloads every public contract', function (string $contract): void {
     Tnt\Ecommerce\Contracts\TestModeInterface::class,
     Tnt\Ecommerce\Contracts\TotalingInterface::class,
     Tnt\Ecommerce\Contracts\UserResolverInterface::class,
-]);
+    Tnt\Ecommerce\Contracts\VariantInterface::class,
+];
+
+it('autoloads every public contract', function (string $contract): void {
+    expect(interface_exists($contract))->toBeTrue();
+})->with($contracts);
+
+it('lists every interface in src/Contracts', function () use (
+    $contracts
+): void {
+    // So a new contract can't be left off the list above.
+    $files = array_map(
+        static fn(string $file): string => 'Tnt\\Ecommerce\\Contracts\\' .
+            basename($file, '.php'),
+        glob(__DIR__ . '/../../src/Contracts/*.php') ?: []
+    );
+
+    expect($contracts)->toEqualCanonicalizing($files);
+});
 
 it('keeps test mode optional for a gateway', function (): void {
     // A shop asks for it with instanceof; NullPayment moves no money but is

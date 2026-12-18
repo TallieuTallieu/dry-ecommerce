@@ -8,9 +8,10 @@ use LogicException;
 use Tnt\Ecommerce\Model\Order;
 
 /**
- * Canceling an order that was never placed is refused: a draft is a
- * half-filled form, owes nothing and has nothing to cancel, nor to pay
- * again ({@see toRestart()}) or edit ({@see toEdit()}). See
+ * An order that was never placed refuses three things: canceling
+ * ({@see order()}), paying again ({@see toRestart()}) and editing
+ * ({@see toEdit()}). A draft is a half-filled form: it owes nothing and has
+ * nothing to cancel, pay again or edit. See
  * docs/orders.md#canceling-an-order.
  */
 final class NotPlaced extends LogicException
@@ -21,7 +22,11 @@ final class NotPlaced extends LogicException
     }
 
     /**
-     * @param Order $order The order that was refused.
+     * The cancel's refusal. Named before the other two existed.
+     *
+     * @param Order $order The draft {@see
+     *                     \Tnt\Ecommerce\Payment\PaymentLedger::cancel()}
+     *                     refused.
      * @return self
      */
     public static function order(Order $order): self
