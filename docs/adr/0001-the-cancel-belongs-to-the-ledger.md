@@ -25,3 +25,5 @@ that to every listener would fail silently.
   lifecycle step that touches the balance belongs here too; one that does
   not (stock, fulfilment) is the project's, after the call.
 - Edited totals still take two calls; they could follow this pattern later.
+  `retotal()` now does so for the package's own edit: one write of the totals
+  and the balance. A project's own totals still use `rebalance()`.

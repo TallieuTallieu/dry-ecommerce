@@ -13,6 +13,7 @@ use Tnt\Ecommerce\AlreadyPaid;
 use Tnt\Ecommerce\Clock\HeldClock;
 use Tnt\Ecommerce\Contracts\CancelsPaymentInterface;
 use Tnt\Ecommerce\Contracts\PaymentInterface;
+use Tnt\Ecommerce\Contracts\TaxableInterface;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Events\Order\BalanceChanged;
 use Tnt\Ecommerce\Events\Order\Canceled;
@@ -27,10 +28,12 @@ use Tnt\Ecommerce\Events\Order\PaymentFailed;
 use Tnt\Ecommerce\Events\Order\PaymentPartiallyRefunded;
 use Tnt\Ecommerce\Events\Order\PaymentRefunded;
 use Tnt\Ecommerce\Model\Order;
+use Tnt\Ecommerce\Model\OrderItem;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\NotPlaced;
 use Tnt\Ecommerce\NotRetotalable;
 use Tnt\Ecommerce\Order\OrderState;
+use Tnt\Ecommerce\PaymentUnderWay;
 
 /**
  * The one writer of the payment ledger, of `payment_status` and of `balance`
@@ -608,7 +611,7 @@ class PaymentLedger
      * time. Moves no status: a paid order stays paid, and its balance says
      * what is owed or to give back. Run it inside
      * {@see \Tnt\Ecommerce\Order\OrderLock::run()}, after
-     * {@see Order::addLines()} or {@see \Tnt\Ecommerce\Model\OrderItem::setQuantity()}.
+     * {@see Order::addLines()} or {@see OrderItem::setQuantity()}.
      * See docs/orders.md#editing-a-placed-order.
      *
      * @param Order $order
@@ -616,11 +619,13 @@ class PaymentLedger
      *
      * @throws NotPlaced For a draft.
      * @throws AlreadyCanceled If the shop canceled it.
-     * @throws NotRetotalable While a payment is under way; and for an order
-     *                        placed before its figures were frozen whose
-     *                        lines took a share or whose delivery is
-     *                        taxed, until ecommerce:fill-order-line-figures
-     *                        ran.
+     * @throws PaymentUnderWay While a payment of its total is under way.
+     * @throws NotRetotalable For an order placed before its figures were
+     *                        frozen whose lines took a share or whose
+     *                        delivery is taxed, until
+     *                        ecommerce:fill-order-line-figures ran; and for
+     *                        a line placed before its rate was kept whose
+     *                        product may carry tax.
      */
     public function retotal(Order $order): void
     {
@@ -648,7 +653,7 @@ class PaymentLedger
             $reduction = $deliveryReduction;
             $tax = $convention->taxOn($delivery, $deliveryRate ?? 0);
 
-            /** @var \Tnt\Ecommerce\Model\OrderItem $line */
+            /** @var OrderItem $line */
             foreach ($order->getItems() as $line) {
                 $share = $line->getReduction();
 
@@ -658,6 +663,11 @@ class PaymentLedger
 
                 $share ??= 0;
                 $rate = $line->getVatPercentage();
+
+                if ($rate === null && self::mayBeTaxed($line, $order)) {
+                    throw NotRetotalable::withoutRate($order);
+                }
+
                 $subtotal += $line->getPrice();
                 $reduction += $share;
 
@@ -688,6 +698,25 @@ class PaymentLedger
             $this->balanceMoved($order, $balanceBefore, $balance);
             $this->hold(new Edited($order, $totalBefore, $total));
         });
+    }
+
+    /**
+     * Whether a line without a rate could have been taxed: a line placed
+     * before line rates were kept reads as NULL like an untaxed one. Its
+     * frozen class says whether its product carries tax; a class gone since
+     * says nothing, so only an order that took no tax answers no.
+     *
+     * @param OrderItem $line
+     * @param Order $order
+     * @return bool
+     */
+    private static function mayBeTaxed(OrderItem $line, Order $order): bool
+    {
+        $class = (string) $line->item_class;
+
+        return class_exists($class)
+            ? is_a($class, TaxableInterface::class, true)
+            : $order->getTax() !== 0;
     }
 
     /**

@@ -8,31 +8,17 @@ use LogicException;
 use Tnt\Ecommerce\Model\Order;
 
 /**
- * Editing a placed order is refused while its money cannot be counted again:
- * a payment of the old total is under way ({@see paymentUnderWay()}), or the
- * order was placed before its figures were frozen and they are needed
- * ({@see withoutFigures()}). See docs/orders.md#editing-a-placed-order.
+ * Counting an edited order's money again is refused where it would not be
+ * exact: the order was placed before its figures were frozen and they are
+ * needed ({@see withoutFigures()}), or a line was placed before its rate was
+ * kept and may have been taxed ({@see withoutRate()}). See
+ * docs/orders.md#when-an-edit-is-refused.
  */
 final class NotRetotalable extends LogicException
 {
     private function __construct(string $message)
     {
         parent::__construct($message);
-    }
-
-    /**
-     * @param Order $order The order that was refused.
-     * @return self
-     */
-    public static function paymentUnderWay(Order $order): self
-    {
-        return new self(
-            sprintf(
-                'Order %s cannot be edited: a payment of its total is under ' .
-                    'way. Wait for it, or abandon it first.',
-                self::reference($order)
-            )
-        );
     }
 
     /**
@@ -47,6 +33,22 @@ final class NotRetotalable extends LogicException
                     "lines' shares of the reduction and its delivery rate " .
                     'were frozen. Run `php oak ' .
                     'ecommerce:fill-order-line-figures` first.',
+                self::reference($order)
+            )
+        );
+    }
+
+    /**
+     * @param Order $order The order that was refused.
+     * @return self
+     */
+    public static function withoutRate(Order $order): self
+    {
+        return new self(
+            sprintf(
+                'Order %s cannot be retotaled: a line whose product may ' .
+                    'carry tax was placed before line VAT rates were kept, ' .
+                    'so its tax cannot be counted again.',
                 self::reference($order)
             )
         );

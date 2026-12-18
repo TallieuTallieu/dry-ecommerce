@@ -26,12 +26,12 @@ use Tnt\Ecommerce\Discount\Reach;
 use Tnt\Ecommerce\Facade\Shop;
 use Tnt\Ecommerce\Money;
 use Tnt\Ecommerce\NotPlaced;
-use Tnt\Ecommerce\NotRetotalable;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Order\OrderUuid;
 use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
+use Tnt\Ecommerce\PaymentUnderWay;
 use Tnt\Ecommerce\Repository\PaymentEntryRepository;
 use Tnt\Ecommerce\Tax\PriceConvention;
 
@@ -254,11 +254,11 @@ class Order extends Model implements OrderInterface, TotalingInterface
      * Write one cart line onto this order, as the order's own copy: the frozen
      * line total plus the canonical options ({@see LineOptions}; NULL when the
      * line had none), the variant it was sold as — its id and title — and the
-     * buyable's title. Its share of the reduction is {@see addLines()}'s to
+     * buyable's title. Its share of the reduction is {@see copyLines()}'s to
      * write.
      *
      * The parent/child link is NOT copied here: a child may be frozen
-     * before its parent has a row, so {@see addLines()} writes it in a
+     * before its parent has a row, so {@see copyLines()} writes it in a
      * second pass over the lines this returns.
      *
      * @param CartItemInterface $cartItem
@@ -299,28 +299,20 @@ class Order extends Model implements OrderInterface, TotalingInterface
     }
 
     /**
-     * Write cart lines onto this order: {@see add()} for each, with its share
-     * of the reduction, then the parent/child links in a second pass, once
-     * every line has a row — the cart hands its lines over in whatever order
-     * it holds them. A link whose parent is not among them is dropped rather
-     * than half-written.
-     *
-     * Placing hands over the shares it taxed with. Lines added to a placed
-     * order get the order's frozen discount percentage of their price when
-     * they take the discount ({@see Reach::takesDiscount()}), else 0. Refused
-     * as any edit is ({@see editRefusal()}); count the money again with
+     * Add cart lines to a placed order, as placing copies them
+     * ({@see copyLines()}). A line that takes the discount
+     * ({@see Reach::takesDiscount()}) gets the order's frozen discount
+     * percentage of its price as its share, else 0. Refused as any edit is
+     * ({@see editRefusal()}); count the money again with
      * {@see \Tnt\Ecommerce\Payment\PaymentLedger::retotal()} after. See
      * docs/orders.md#editing-a-placed-order.
      *
      * @param array<int, CartItemInterface> $cartItems
-     * @param array<int, int>|null $shares Each line's share, in cents, keyed
-     *                                     as $cartItems; null for lines added
-     *                                     to a placed order.
      * @return array<int, OrderItem> The lines written, keyed as $cartItems.
      *
      * @throws LogicException What {@see editRefusal()} answers.
      */
-    public function addLines(array $cartItems, ?array $shares = null): array
+    public function addLines(array $cartItems): array
     {
         $refusal = $this->editRefusal();
 
@@ -328,29 +320,47 @@ class Order extends Model implements OrderInterface, TotalingInterface
             throw $refusal;
         }
 
-        $percentage = $shares === null ? $this->getDiscountPercentage() : null;
+        $percentage = $this->getDiscountPercentage();
         $coupon = $percentage === null ? null : $this->getCoupon();
+        $shares = [];
 
+        foreach ($cartItems as $index => $cartItem) {
+            $shares[$index] =
+                $percentage !== null &&
+                Reach::takesDiscount($cartItem->getBuyable(), $coupon)
+                    ? Money::percentageOf(
+                        max(0, $cartItem->getPrice()),
+                        $percentage
+                    )
+                    : 0;
+        }
+
+        return $this->copyLines($cartItems, $shares);
+    }
+
+    /**
+     * Write cart lines onto this order: {@see add()} for each, with its share
+     * of the reduction, then the parent/child links in a second pass, once
+     * every line has a row — the cart hands its lines over in whatever order
+     * it holds them. A link whose parent is not among them is dropped rather
+     * than half-written. Unguarded: placing's step, with the shares it taxed
+     * with; edit through {@see addLines()}.
+     *
+     * @internal Used by {@see \Tnt\Ecommerce\Cart\Cart::place()}.
+     *
+     * @param array<int, CartItemInterface> $cartItems
+     * @param array<int, int> $shares Each line's share, in cents, keyed as
+     *                                $cartItems.
+     * @return array<int, OrderItem> The lines written, keyed as $cartItems.
+     */
+    public function copyLines(array $cartItems, array $shares): array
+    {
         $lines = [];
         $frozen = [];
 
         foreach ($cartItems as $index => $cartItem) {
             $line = $this->add($cartItem);
-
-            if ($shares !== null) {
-                $line->reduction = $shares[$index] ?? 0;
-            } elseif (
-                $percentage !== null &&
-                Reach::takesDiscount($cartItem->getBuyable(), $coupon)
-            ) {
-                $line->reduction = Money::percentageOf(
-                    max(0, $cartItem->getPrice()),
-                    $percentage
-                );
-            } else {
-                $line->reduction = 0;
-            }
-
+            $line->reduction = $shares[$index] ?? 0;
             $line->save();
 
             $lines[$index] = $frozen[$cartItem->getId()] = $line;
@@ -917,9 +927,7 @@ class Order extends Model implements OrderInterface, TotalingInterface
             $this->getState() === OrderState::Draft => NotPlaced::toEdit($this),
             $this->getState() === OrderState::Canceled
                 => AlreadyCanceled::toEdit($this),
-            $this->hasPaymentUnderWay() => NotRetotalable::paymentUnderWay(
-                $this
-            ),
+            $this->hasPaymentUnderWay() => PaymentUnderWay::toEdit($this),
             default => null,
         };
     }

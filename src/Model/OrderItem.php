@@ -177,7 +177,7 @@ class OrderItem extends Model implements OrderItemInterface
     /**
      * Point this line at its parent. Deliberately not on
      * {@see OrderItemInterface}, which is a read-only view of a frozen line:
-     * the only caller is {@see Order::addLines()}, copying the cart's link
+     * the only caller is {@see Order::copyLines()}, copying the cart's link
      * once every line has a row.
      *
      * @param OrderItem|null $parent

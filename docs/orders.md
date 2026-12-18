@@ -224,7 +224,7 @@ into it with a fresh order:
     [Writing an order](payment.md#writing-an-order); a new order is inserted
     whole. Then generate `order_id` and save it, **if there is none yet** —
     a re-placed order keeps the reference the customer was quoted.
-11. Every cart line, through `Order::addLines()` — the frozen line total,
+11. Every cart line, through `Order::copyLines()` — the frozen line total,
     **the line's options** and its title, as the order's own copy, and its
     share of the reduction. See [Order lines](#order-lines).
 12. The cart→order link: the cart row's `order` column, through
@@ -608,7 +608,7 @@ occasionally spelling something a customer would rather not read out.
 
 ## Order lines
 
-`Order::add()` writes an `OrderItem` per cart line, and `Order::addLines()`
+`Order::add()` writes an `OrderItem` per cart line, and `Order::copyLines()`
 calls it for each line of the cart:
 
 ```php
@@ -620,7 +620,7 @@ $item->options = LineOptions::canonical($cartItem->getOptions()); // or NULL
 $item->title = $buyable->getTitle(); // cut to 255 characters
 ```
 
-and `addLines()` writes the line's `reduction`: its share of the order's
+and `copyLines()` writes the line's `reduction`: its share of the order's
 reduction, in cents, from the same split the cart taxed the line with
 ([the coupon reduces what is taxed](tax.md#the-coupon-reduces-what-is-taxed)).
 A line that takes no discount has a share of `0`, and so does every line of
@@ -656,7 +656,7 @@ reads the `parent` column without loading the row.
 It is written in a **second pass**, after every line has a row: the cart hands
 its lines over in whatever order it holds them, and nothing says a parent
 comes first. `Order::add()` therefore answers with the line it wrote, and
-`addLines()` walks the list again to join them up. A link whose parent is not
+`copyLines()` walks the list again to join them up. A link whose parent is not
 among the lines it was handed is dropped rather than half-written.
 
 ### Lines placed before the figures were frozen
@@ -732,7 +732,8 @@ $lock->run($order, function (Order $order) use ($ledger, $product): void {
 ```
 
 - **`Order::addLines($cartItems)`** copies cart lines onto the order as
-  placing does ([Order lines](#order-lines)), parent links included.
+  placing does ([Order lines](#order-lines)), parent links included, and
+  works out each new line's share (below).
 - **`OrderItem::setQuantity($quantity)`** scales the line's frozen total with
   the quantity, rounded half away from zero. A quantity below 1 throws
   `InvalidArgumentException`.
@@ -784,7 +785,7 @@ why not, as the exception the edit throws. `addLines()`, `setQuantity()` and
 | -------------------------------------------------------------------------- | ----------------- |
 | A draft: its lines come from the cart when it is placed                    | `NotPlaced`       |
 | A canceled order: it keeps what was ordered                                | `AlreadyCanceled` |
-| A payment under way (`hasPaymentUnderWay()`), a top-up on a paid order too | `NotRetotalable`  |
+| A payment under way (`hasPaymentUnderWay()`), a top-up on a paid order too | `PaymentUnderWay` |
 
 A payment under way is for the old total: the customer could still pay it.
 [Abandon it](payment.md#abandoning-an-attempt) first.
@@ -794,8 +795,14 @@ A payment under way is for the old total: the customer could still pay it.
 it needs them: a line without a share when the lines took part of the
 reduction, or no delivery rate when delivery less its share costs anything.
 It throws `NotRetotalable`, naming `ecommerce:fill-order-line-figures`. Where
-those figures are 0 the order is retotaled exactly. Inside the lock the
-lines changed before roll back with it.
+those figures are 0 the order is retotaled exactly.
+
+A line placed before 3.14.0 has no `vat_percentage` either, read the same as
+an untaxed line's, and the fill command does not fill it. `retotal()`
+refuses with `NotRetotalable` when such a line's `item_class` is a
+`TaxableInterface`, or is gone and the order took tax: its tax cannot be
+counted again. Inside the lock the lines changed before a refusal roll back
+with it.
 
 ### A stale basket
 

@@ -725,7 +725,7 @@ class Cart implements CartInterface, TotalingInterface
         // Copy every cart line onto the order, each with its share of the
         // reduction, keyed as items() is: the shares add up to the reduction
         // less what came off delivery.
-        $order->addLines($this->items(), $split['lines']);
+        $order->copyLines($this->items(), $split['lines']);
 
         // The cart→order link — what the Paid reaction follows back to
         // soft-delete this cart once the money arrives.

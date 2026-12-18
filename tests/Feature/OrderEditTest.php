@@ -35,6 +35,7 @@ use Tnt\Ecommerce\Payment\EntryKind;
 use Tnt\Ecommerce\Payment\Movement;
 use Tnt\Ecommerce\Payment\PaymentPosition;
 use Tnt\Ecommerce\Payment\PaymentStatus;
+use Tnt\Ecommerce\PaymentUnderWay;
 use Tnt\Ecommerce\Tax\PriceConvention;
 use Tnt\Ecommerce\Tax\TaxPolicy;
 
@@ -453,13 +454,13 @@ it(
 
         expect($order->isEditable())->toBeFalse();
         expect(fn() => $order->getItems()[0]->setQuantity(2))->toThrow(
-            NotRetotalable::class
+            PaymentUnderWay::class
         );
         expect(
             fn() => $order->addLines(linesOf([[new FakeBuyable('2', 100), 1]]))
-        )->toThrow(NotRetotalable::class);
+        )->toThrow(PaymentUnderWay::class);
         expect(fn() => $ledger->retotal($order))->toThrow(
-            NotRetotalable::class
+            PaymentUnderWay::class
         );
 
         // Paid, then a new attempt for more: the status stays paid.
@@ -481,7 +482,7 @@ it(
         expect($order->getPaymentStatus())->toBe(PaymentStatus::Paid);
         expect($order->isEditable())->toBeFalse();
         expect(fn() => $ledger->retotal($order))->toThrow(
-            NotRetotalable::class
+            PaymentUnderWay::class
         );
     }
 );
@@ -572,6 +573,90 @@ it(
         expect(fn() => $ledger->retotal($order))->toThrow(
             NotRetotalable::class,
             'ecommerce:fill-order-line-figures'
+        );
+    }
+);
+
+it(
+    'refuses an order whose taxed line was placed before line rates were kept',
+    function (): void {
+        /** @var list<OrderEvent> $heard */
+        $heard = [];
+        [$cart, $ledger] = editCart(
+            $heard,
+            tax: new TaxPolicy(PriceConvention::Exclusive)
+        );
+
+        $cart->add(
+            new FakeTaxableBuyable('1', 1000, new PercentageTaxRate(21))
+        );
+        $cart->checkout();
+
+        $order = $cart->placed();
+        reportOn($ledger, $order, PaymentStatus::Failed);
+
+        // As a line placed before 3.14.0 reads: no rate.
+        $order->getItems()[0]->vat_percentage = null;
+
+        expect(figuresOf($order))->toMatchArray([
+            'tax' => 210,
+            'total' => 1210,
+        ]);
+        expect(fn() => $ledger->retotal($order))->toThrow(
+            NotRetotalable::class,
+            'before line VAT rates were kept'
+        );
+        expect($ledger->totalWrites)->toBe([]);
+        expect($order->getTotal())->toBe(1210);
+    }
+);
+
+it(
+    'retotals a line without a rate when its product carries no tax, or is gone and the order took none',
+    function (string $class): void {
+        /** @var list<OrderEvent> $heard */
+        $heard = [];
+        [$cart, $ledger] = editCart($heard);
+
+        $cart->add(new FakeBuyable('1', 3000));
+        $cart->checkout();
+
+        $order = $cart->placed();
+        reportOn($ledger, $order, PaymentStatus::Failed);
+        $order->getItems()[0]->item_class = $class;
+        $order->getItems()[0]->setQuantity(2);
+
+        $ledger->retotal($order);
+
+        expect($order->getTax())->toBe(0);
+        expect($order->getTotal())->toBe(6000);
+    }
+)->with([
+    'no tax' => [FakeBuyable::class],
+    'gone' => ['Gone\\Product'],
+]);
+
+it(
+    'refuses a line without a rate whose product is gone when the order took tax',
+    function (): void {
+        /** @var list<OrderEvent> $heard */
+        $heard = [];
+        [$cart, $ledger] = editCart($heard);
+
+        $cart->add(new FakeBuyable('1', 3000));
+        $cart->add(
+            new FakeTaxableBuyable('2', 1210, new PercentageTaxRate(21))
+        );
+        $cart->checkout();
+
+        $order = $cart->placed();
+        reportOn($ledger, $order, PaymentStatus::Failed);
+        $order->getItems()[0]->item_class = 'Gone\\Product';
+
+        expect($order->getTax())->toBe(210);
+        expect(fn() => $ledger->retotal($order))->toThrow(
+            NotRetotalable::class,
+            'before line VAT rates were kept'
         );
     }
 );
