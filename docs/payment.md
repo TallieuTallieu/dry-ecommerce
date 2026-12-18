@@ -146,8 +146,9 @@ The order reads its entries once and remembers them, so `getNet()` and its
 siblings, `hasCapture()` and `PaymentLedger::derive()` cost one query
 between them. Every `PaymentLedger` entry point (`start()`, `apply()`,
 `credit()`, `creditAsCoupon()`, `receive()`, `abandon()`, `restart()`,
-`startSupplement()`, `cancel()`, `recompute()`, `rebalance()`, `retotal()`)
-first calls
+`startSupplement()`, `takeVoucher()`, `creditVoucher()`,
+`giveBackVouchers()`, `cancel()`, `recompute()`, `rebalance()`,
+`retotal()`) first calls
 `$order->forgetPaymentEntries()`, so rows another request wrote, such as a
 webhook's, still count. Outside the
 ledger the memo can be stale: a second instance of the same row in the same

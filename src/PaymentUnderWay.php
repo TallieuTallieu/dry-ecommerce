@@ -15,6 +15,8 @@ use Tnt\Ecommerce\Model\Order;
  */
 final class PaymentUnderWay extends LogicException
 {
+    use NamesOrder;
+
     private function __construct(string $message)
     {
         parent::__construct($message);
@@ -27,13 +29,11 @@ final class PaymentUnderWay extends LogicException
      */
     public static function toEdit(Order $order): self
     {
-        $reference = (string) $order->order_id;
-
         return new self(
             sprintf(
                 'Order %s cannot be edited: a payment of its total is under ' .
                     'way. Wait for it, or abandon it first.',
-                $reference !== '' ? $reference : '#' . ($order->id ?? '?')
+                self::name($order)
             )
         );
     }

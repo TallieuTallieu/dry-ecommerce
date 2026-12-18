@@ -18,6 +18,8 @@ use Tnt\Ecommerce\Model\Order;
  */
 final class AlreadyCanceled extends LogicException
 {
+    use NamesOrder;
+
     private function __construct(string $message)
     {
         parent::__construct($message);
@@ -29,14 +31,12 @@ final class AlreadyCanceled extends LogicException
      */
     public static function order(Order $order): self
     {
-        $reference = (string) $order->order_id;
-
         return new self(
             sprintf(
                 'Order %s cannot be placed again: the shop canceled it. ' .
                     'A canceled order is never re-placed; a new basket is a ' .
                     'new order.',
-                $reference !== '' ? $reference : '#' . ($order->id ?? '?')
+                self::name($order)
             )
         );
     }
@@ -49,13 +49,11 @@ final class AlreadyCanceled extends LogicException
      */
     public static function toRestart(Order $order): self
     {
-        $reference = (string) $order->order_id;
-
         return new self(
             sprintf(
                 'Order %s cannot be paid again: the shop canceled it, so it ' .
                     'owes nothing.',
-                $reference !== '' ? $reference : '#' . ($order->id ?? '?')
+                self::name($order)
             )
         );
     }
@@ -67,13 +65,11 @@ final class AlreadyCanceled extends LogicException
      */
     public static function toEdit(Order $order): self
     {
-        $reference = (string) $order->order_id;
-
         return new self(
             sprintf(
                 'Order %s cannot be edited: the shop canceled it. It keeps ' .
                     'its lines and total as a statement of what was ordered.',
-                $reference !== '' ? $reference : '#' . ($order->id ?? '?')
+                self::name($order)
             )
         );
     }
@@ -86,13 +82,11 @@ final class AlreadyCanceled extends LogicException
      */
     public static function toSupplement(Order $order): self
     {
-        $reference = (string) $order->order_id;
-
         return new self(
             sprintf(
                 'Order %s cannot take a supplement: the shop canceled it, ' .
                     'so it owes nothing.',
-                $reference !== '' ? $reference : '#' . ($order->id ?? '?')
+                self::name($order)
             )
         );
     }
