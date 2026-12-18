@@ -67,7 +67,8 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
      * fresh row takes it — an existing row's email is not touched here (for
      * account customers the account owns it; see {@see \Tnt\Ecommerce\Account\SyncsCustomer}).
      * Called on the package's class, the row is read and built as the class
-     * `ecommerce.models` names. See docs/customer.md.
+     * `ecommerce.models` names; called on a subclass, as that subclass,
+     * configured or not. See docs/customer.md.
      *
      * @param int $userId
      * @param string $email Seed for a freshly created row only.
@@ -113,7 +114,8 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
 
     /**
      * The row already on an account, or null — {@see forUser()}'s find, split
-     * out so a test can run the race without a connection.
+     * out so a test can run the race without a connection. Read as the class
+     * it is called on; the package's own as the class `ecommerce.models` names.
      *
      * @param int $userId
      * @return static|null
@@ -121,7 +123,10 @@ class Customer extends Model implements CustomerInterface, HasAddressesInterface
     protected static function findByUser(int $userId): ?self
     {
         /** @var static|null */
-        return CustomerRepository::create()->byUser($userId)->firstOrNull();
+        return CustomerRepository::create()
+            ->readAs(static::class)
+            ->byUser($userId)
+            ->firstOrNull();
     }
 
     public function __toString(): string
