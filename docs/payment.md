@@ -728,7 +728,9 @@ follows the [cart→order link](cart.md#the-cart-order-link) and
 **soft-deletes** the cart: `ecommerce_cart.deleted = time()`, found through
 `CartRepository::byOrder()`. The row survives with its order link intact, for
 provenance. Both storages treat it as absent from then on, so the payer's next
-visit starts an empty cart. The same `Paid` also redeems the order's coupon
+visit starts an empty cart. After [an edit](orders.md#the-customers-basket)
+the cart is already released, and this release is a no-op. The same `Paid`
+also redeems the order's coupon
 ([Discounts](discounts.md)).
 
 Those are the package's only reactions, and they are not listeners: the

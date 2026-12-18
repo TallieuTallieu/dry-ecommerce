@@ -139,6 +139,37 @@ final class InMemoryPaymentLedger extends PaymentLedger
     }
 
     /**
+     * `ecommerce_cart`, the rows `releaseBaskets()` reaches; null for none.
+     */
+    public ?CartTable $carts = null;
+
+    /**
+     * The order each `releaseBaskets()` statement was for, in order.
+     *
+     * @var list<int|null>
+     */
+    public array $released = [];
+
+    /**
+     * The UPDATE: soft-delete every living row linked to the order, keeping
+     * the link.
+     *
+     * @param Order $order
+     * @param int $now
+     * @return void
+     */
+    protected function releaseBaskets(Order $order, int $now): void
+    {
+        $this->released[] = $order->id;
+
+        foreach ($this->carts->rows ?? [] as $row) {
+            if ($row->order === $order->id && $row->deleted === null) {
+                $row->deleted = $now;
+            }
+        }
+    }
+
+    /**
      * The compare-and-set: a row this ledger has not canceled yet reads as
      * placed — cancel() already refused a draft by its own copy.
      *

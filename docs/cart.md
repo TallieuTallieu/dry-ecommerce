@@ -216,7 +216,10 @@ project MAY write it earlier — at draft creation, through
 `CartStorageInterface::setOrderId()` — and the placement write is then just
 the same value again. It is what the `Paid` reaction follows back to
 [soft-delete the cart](#the-carts-afterlife), and it is provenance: a
-soft-deleted cart keeps its order link forever.
+soft-deleted cart keeps its order link forever. An
+[edit](orders.md#the-customers-basket) releases the order's living carts the
+same way: `retotal()` soft-deletes them, links kept, and the next visit starts
+a fresh cart.
 
 The key is `ON DELETE SET NULL`: reaping a draft order must not take a living
 basket with it.
@@ -250,11 +253,13 @@ The moment the basket is finally spent is **Paid**: the package's reaction
 to it ([Events](events.md#in-what-order)) follows the order link and writes `ecommerce_cart.deleted = time()`. That is
 a soft delete — the row stays, pointing at its order — and both storages
 treat a soft-deleted cart as absent everywhere, so the next visit starts an
-empty cart while the old row keeps its history.
+empty cart while the old row keeps its history. An
+[edit](orders.md#the-customers-basket) of the order releases the basket the
+same way, earlier; Paid then finds nothing left to release.
 
 `clear()` keeps its old meaning: the **explicit** call hard-deletes the row
 and its lines, exactly as before. The soft path belongs to the Paid reaction
-alone. A synchronous shop that calls `$cart->clear()` after checkout keeps
+and the edit. A synchronous shop that calls `$cart->clear()` after checkout keeps
 working; with the Paid reaction it has merely become unnecessary.
 
 ## Fulfillment attributes live on the cart
