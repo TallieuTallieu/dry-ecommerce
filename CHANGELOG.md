@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.42.0 - 2026-12-18
+
+### Features
+
+- **ecommerce:** Build a project's own Order, OrderItem, Customer and Address from ecommerce.models
+
 ## 3.41.1 - 2026-12-18
 
 ### Other changes
