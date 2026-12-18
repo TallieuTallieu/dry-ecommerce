@@ -357,6 +357,7 @@ whose admin reads English sets `\dry\http\Response::$language = 'en';` in its
 | `ecommerce_payment_outcome_<outcome>`    | a payment's outcome on the Ledger: `pending` reads "Waiting"; also `received`, `open` |
 | `ecommerce_ledger_step_<kind>`           | an entry as a step of the Ledger's timeline: `captured` reads "received"              |
 | `ecommerce_ledger_<word>`                | the Ledger's `title`, `intro`, `singular`, `plural` and `column_<column>` headers     |
+| `ecommerce_order_log_<kind>`             | an [order log](order-log.md#its-words) line, and its screen's own words               |
 
 `ecommerce_entry_kind_status_reported` takes the provider for its `%s`
 ("%s reported", then the status after a colon). A method without a `_card`
@@ -589,8 +590,11 @@ the voucher, never below 0:
 with one voucher at once take turns on the row, so together they never take
 more than it holds. What it took is booked as one `captured` entry under the
 provider `voucher` (`PaymentLedger::PROVIDER_VOUCHER`), filed under its own
-reference as payment id, with the method `voucher` and the voucher in
-`coupon`; then the ledger recomputes. An entry that cannot be written puts
+reference as payment id, with the method `store_voucher`
+(`PaymentLedger::METHOD_STORE_VOUCHER`) and the voucher in `coupon`; then the
+ledger recomputes. The method is not `voucher`: that is Mollie's meal and eco
+vouchers, money that does come in, and `Order::getPaymentMethod()` and the
+ledger screen's method column don't show the provider. An entry that cannot be written puts
 the money back.
 
 **Inside your transaction.** The take is two statements, the voucher's

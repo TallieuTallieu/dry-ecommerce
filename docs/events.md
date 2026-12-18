@@ -54,8 +54,11 @@ $dispatcher->addListener(Paid::class, function (Paid $event): void {
 $dispatcher->addListener(PaymentCameToNothing::class, $offerTheCartAgain);
 
 // Every order event.
-$dispatcher->addListener(OrderEvent::class, $writeToTheOrderLog);
+$dispatcher->addListener(OrderEvent::class, $auditEveryEvent);
 ```
+
+An order's history needs no listener: the [order log](order-log.md) keeps a
+line per order event, in the change's own transaction.
 
 The package dispatches the event object itself (oak 4.2), so a listener on a
 parent class or an interface hears it too. `PaymentCameToNothing` is the
@@ -90,6 +93,10 @@ written. A nested `run()` waits for the outermost.
 
 The [payment webhook](payment.md#what-the-project-wires) applies its report
 inside the lock, so its events go out after its commit.
+
+Receiving an event, before keeping or sending it, the sender writes its
+line in the [order log](order-log.md) when that is on: inside a lock the
+line commits or rolls back with the change.
 
 All of this goes through one sender, `Tnt\Ecommerce\Events\OrderEvents`, a
 container singleton the lock, the ledger, the cart and the webhook take from
@@ -151,3 +158,4 @@ its commit.
 - [Orders](orders.md#locking-an-order): the lock
 - [Payment](payment.md#deriving-the-status): when the payment events go out
 - [ADR 0002](adr/0002-events-after-commit-the-packages-reactions-first.md)
+- [Order log](order-log.md): a line per event, written at dispatch

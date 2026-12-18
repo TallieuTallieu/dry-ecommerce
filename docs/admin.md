@@ -4,8 +4,9 @@ The package ships two admin screens: a read-only **Ledger** of every payment,
 and **Coupons** for [the shipped coupon](discounts.md#the-shipped-coupon).
 It has no Orders screen. A shop builds its own, because what an order screen
 shows is the shop's business; the package hands it
-[a payment position filter](#the-payment-position-filter) and
-[a Cancel order action](#cancel-order) to put in it.
+[a payment position filter](#the-payment-position-filter),
+[a Cancel order action](#cancel-order) and [the order's log](#the-order-log)
+to put in it.
 
 ## Turning it on
 
@@ -270,6 +271,17 @@ open is in the money it reports, and the order events go out after the
 commit. Built with `new`, it takes the booted app's `OrderLock`; a lock
 passed as the third argument wins. Where no app booted the package, a
 script or a test, it runs unlocked, on the order it was handed.
+
+## The order log
+
+`Tnt\Ecommerce\Admin\OrderLogManager::onOrder()`, the order's
+[log](order-log.md) inlined on the shop's own order page: when, what and
+who, oldest first. Read-only. See
+[Order log](order-log.md#on-the-order).
+
+```php
+OrderLogManager::onOrder()->set_title('Log');
+```
 
 ## Coupons
 

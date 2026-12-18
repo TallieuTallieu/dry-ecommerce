@@ -68,6 +68,7 @@ return [
     'ecommerce_payment_method_pointofsale' => 'Terminal',
     'ecommerce_payment_method_pointofsale_card' => 'Terminal (%s)',
     'ecommerce_payment_method_voucher' => 'Voucher',
+    'ecommerce_payment_method_store_voucher' => 'Store voucher',
 
     // The ledger screen: its title, intro and column headers.
     'ecommerce_ledger_title' => 'Ledger',
@@ -107,4 +108,25 @@ return [
     'ecommerce_ledger_step_credited' => 'credited',
     'ecommerce_ledger_step_attempt_abandoned' => 'abandoned',
     'ecommerce_ledger_step_capture_reversed' => 'given back',
+
+    // The order log: a package line by OrderLogKind, %s an amount; then
+    // its screen's title and column headers.
+    'ecommerce_order_log_placed' => 'Placed, total %s',
+    'ecommerce_order_log_re_placed' => 'Placed again, total %s',
+    'ecommerce_order_log_money_received' => 'Received %s',
+    'ecommerce_order_log_credited' => 'Credited %s',
+    'ecommerce_order_log_balance_changed' => 'Balance %s → %s',
+    'ecommerce_order_log_paid' => 'Paid',
+    'ecommerce_order_log_payment_failed' => 'Payment failed',
+    'ecommerce_order_log_payment_canceled' => 'Payment canceled',
+    'ecommerce_order_log_payment_expired' => 'Payment expired',
+    'ecommerce_order_log_payment_refunded' => 'Refunded',
+    'ecommerce_order_log_payment_partially_refunded' => 'Partially refunded',
+    'ecommerce_order_log_canceled' => 'Canceled by shop',
+    'ecommerce_order_log_title' => 'Log',
+    'ecommerce_order_log_singular' => 'line',
+    'ecommerce_order_log_plural' => 'lines',
+    'ecommerce_order_log_column_when' => 'When',
+    'ecommerce_order_log_column_what' => 'What',
+    'ecommerce_order_log_column_by' => 'By',
 ];

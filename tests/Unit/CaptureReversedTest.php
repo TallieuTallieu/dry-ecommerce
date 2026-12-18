@@ -53,7 +53,7 @@ it('reads a reversed capture as never captured', function (): void {
         3000,
         100
     );
-    $take->method = 'voucher';
+    $take->method = 'store_voucher';
     $card = reversalEntry(EntryKind::Captured, 'mollie', 'tr_1', 7000, 200);
     $card->method = 'creditcard';
     $card->card_label = 'Mastercard';
@@ -64,7 +64,7 @@ it('reads a reversed capture as never captured', function (): void {
         1000,
         300
     );
-    $late->method = 'voucher';
+    $late->method = 'store_voucher';
 
     $order = new InMemoryOrder();
     $order->entries = [
