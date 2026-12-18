@@ -5,6 +5,7 @@ namespace Tnt\Ecommerce\Repository;
 use Tnt\Dbi\Criteria\Equals;
 use Tnt\Dbi\Criteria\OrderBy;
 use Tnt\Ecommerce\Model\Customer;
+use Tnt\Ecommerce\Model\Models;
 
 /**
  * Reads `ecommerce_customer`, as the class `ecommerce.models` names.
@@ -27,6 +28,23 @@ class CustomerRepository extends Repository
     protected function init(): void
     {
         $this->addCriteria(new OrderBy('created', 'DESC'));
+    }
+
+    /**
+     * Read the rows as this class: a project's subclass reads as itself,
+     * configured or not; the package's class as the one `ecommerce.models`
+     * names. What {@see \Tnt\Ecommerce\Model\Customer::forUser()} reads
+     * with, so a subclass gets back its own class.
+     *
+     * @internal
+     * @param class-string<Customer> $class
+     * @return static
+     */
+    public function readAs(string $class): static
+    {
+        $this->model = Models::resolve($class);
+
+        return $this;
     }
 
     /**

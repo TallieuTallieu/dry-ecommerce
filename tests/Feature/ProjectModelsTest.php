@@ -19,6 +19,7 @@ use Tests\Support\ProjectAddress;
 use Tests\Support\ProjectCustomer;
 use Tests\Support\ProjectOrder;
 use Tests\Support\ProjectOrderItem;
+use Tests\Support\QueriedCustomer;
 use Tests\Support\RecordingOrderLock;
 use Tests\Support\WebContainer;
 use Tnt\Ecommerce\Clock\Clock;
@@ -39,6 +40,7 @@ afterEach(function (): void {
     Models::reset();
     Clock::setTimezone(null);
     ForUserCustomer::reset();
+    QueriedCustomer::reset();
 });
 
 /**
@@ -192,6 +194,89 @@ it('finds or creates the configured customer', function (): void {
     expect($customer)->toBeInstanceOf(ForUserCustomer::class);
     expect(ForUserCustomer::$rows[7])->toBe($customer);
 });
+
+it(
+    'finds or creates the configured customer called on itself',
+    function (): void {
+        Models::use(['customer' => ForUserCustomer::class]);
+
+        expect(ForUserCustomer::forUser(7))->toBeInstanceOf(
+            ForUserCustomer::class
+        );
+    }
+);
+
+/**
+ * Run the package's protected find on a class.
+ *
+ * @param class-string<Customer> $class
+ * @return Customer|null
+ */
+function findByUser(string $class, int $userId): ?Customer
+{
+    $found = (new ReflectionMethod($class, 'findByUser'))->invoke(
+        null,
+        $userId
+    );
+    assert($found === null || $found instanceof Customer);
+
+    return $found;
+}
+
+it(
+    'reads an account\'s customer as the class it is called on, mapped or not',
+    function (?string $configured): void {
+        Models::use($configured === null ? [] : ['customer' => $configured]);
+        QueriedCustomer::$row = $row = new QueriedCustomer();
+
+        expect(findByUser(QueriedCustomer::class, 7))->toBe($row);
+        expect(QueriedCustomer::$queries)->toHaveCount(1);
+        expect(QueriedCustomer::$queries[0])->toContain(7);
+    }
+)->with([
+    'without a map' => [null],
+    'with another class in the map' => [ProjectCustomer::class],
+]);
+
+it(
+    'reads an account\'s customer as the configured class, called on the package\'s',
+    function (): void {
+        Models::use(['customer' => QueriedCustomer::class]);
+        QueriedCustomer::$row = $row = new QueriedCustomer();
+
+        expect(findByUser(Customer::class, 7))->toBe($row);
+        expect(QueriedCustomer::$queries)->toHaveCount(1);
+    }
+);
+
+it(
+    'finds the customer of a class not in the map, as that class',
+    function (): void {
+        Models::use(['customer' => ProjectCustomer::class]);
+        $row = new QueriedCustomer();
+        $row->user = 7;
+        QueriedCustomer::$row = $row;
+
+        $customer = QueriedCustomer::forUser(7);
+
+        expect($customer)->toBe($row);
+        expect(QueriedCustomer::$saveCalls)->toBe(0);
+    }
+);
+
+it(
+    'creates the customer of a class not in the map, as that class',
+    function (): void {
+        Models::use(['customer' => ProjectCustomer::class]);
+
+        $customer = QueriedCustomer::forUser(7, 'ada@example.com');
+
+        expect($customer)->toBeInstanceOf(QueriedCustomer::class);
+        expect($customer->getUserId())->toBe(7);
+        expect(QueriedCustomer::$queries)->toHaveCount(1);
+        expect(QueriedCustomer::$saveCalls)->toBe(1);
+    }
+);
 
 it('locks an order by id as the configured class', function (): void {
     Models::use(['order' => ProjectOrder::class]);

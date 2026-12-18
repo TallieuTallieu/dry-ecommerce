@@ -11,6 +11,7 @@ use Exception;
 use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Money;
+use Tnt\Ecommerce\NamesOrder;
 use Tnt\Ecommerce\NotPlaced;
 use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Order\OrderState;
@@ -34,6 +35,8 @@ use Tnt\Ecommerce\Payment\PaymentLedger;
  */
 class CancelOrderAction extends Execute
 {
+    use NamesOrder;
+
     private PaymentLedger $ledger;
 
     /** @var (callable(Order): ?string)|null */
@@ -177,20 +180,5 @@ class CancelOrderAction extends Execute
         $lock = $app->get(OrderLock::class);
 
         return $lock instanceof OrderLock ? $lock : null;
-    }
-
-    /**
-     * The order's public reference, or its row id before it has one.
-     *
-     * @param Order $order
-     * @return string
-     */
-    private static function name(Order $order): string
-    {
-        $reference = $order->order_id;
-
-        return $reference === null || $reference === ''
-            ? '#' . $order->id
-            : $reference;
     }
 }
