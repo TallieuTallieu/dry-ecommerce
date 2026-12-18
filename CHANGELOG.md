@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.41.1 - 2026-12-18
+
+### Other changes
+
+- **ecommerce:** List the voucher entry points, and name an order in one place
+
 ## 3.41.0 - 2026-12-18
 
 ### Features
