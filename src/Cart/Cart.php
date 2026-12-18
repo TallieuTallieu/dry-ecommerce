@@ -39,6 +39,7 @@ use Tnt\Ecommerce\Facade\Container;
 use Tnt\Ecommerce\Model\Coupon;
 use Tnt\Ecommerce\Model\Customer;
 use Tnt\Ecommerce\Model\DiscountCode;
+use Tnt\Ecommerce\Model\Models;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Order\OrderState;
 use Tnt\Ecommerce\Order\Placement;
@@ -575,7 +576,7 @@ class Cart implements CartInterface, TotalingInterface
     protected function linkedOrder(int $id): ?Order
     {
         try {
-            return Order::load($id);
+            return Models::order()::load($id);
         } catch (FetchException) {
             return null;
         }
@@ -1059,6 +1060,8 @@ class Cart implements CartInterface, TotalingInterface
      */
     protected function newOrder(): Order
     {
-        return new Order();
+        $class = Models::order();
+
+        return new $class();
     }
 }

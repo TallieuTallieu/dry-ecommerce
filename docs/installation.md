@@ -98,6 +98,7 @@ reading that leaves a shop's totals where they are.
 | `order_reference`   | `RandomOrderReference::class`       | What `order_id` looks like. `YearlyOrderReference::class` for [yearly numbers](orders.md#yearly-numbers), or a shop's own class implementing `OrderReferenceInterface`.                                        |
 | `timezone`          | PHP's `date_default_timezone_get()` | An IANA name such as `Europe/Brussels`: the timezone a shop-day is counted in — the year of a [yearly number](orders.md#yearly-numbers) and a coupon's [last day](discounts.md#the-shipped-coupon).            |
 | `order_log`         | `false`                             | `true`: the package writes a line per order event in the [order log](order-log.md). Its table is created either way.                                                                                           |
+| `models`            | unset                               | A project's own classes for `order`, `order_item`, `customer` and `address`: the package builds and loads them in place of its own. See [A project's own models](orders.md#a-projects-own-models).             |
 
 ```php
 <?php
@@ -111,6 +112,9 @@ return [
     'order_reference' => \Tnt\Ecommerce\Order\YearlyOrderReference::class,
     'timezone' => 'Europe/Brussels',
     'order_log' => true,
+    'models' => [
+        'order' => \app\model\Order::class,
+    ],
 ];
 ```
 
@@ -121,7 +125,9 @@ return [
 
 Anything unset, or set to a value the package does not recognise, falls back to
 the default rather than erroring — a typo in a config file costs a wrong tax
-figure, not a shop that will not boot.
+figure, not a shop that will not boot. `models` is the exception: a bad value
+throws `Tnt\Ecommerce\UnsupportedModel` while the provider registers. Loading
+the wrong class without a word would be worse than not booting.
 
 ### The clock
 

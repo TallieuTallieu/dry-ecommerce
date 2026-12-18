@@ -59,6 +59,12 @@ somebody else and merge into their record. `CustomerRepository::byEmail()`
 exists so an admin can _find_ the orders placed from an address; checkout does
 not use it.
 
+With a [project's own customer class](orders.md#a-projects-own-models) in
+`ecommerce.models`, `Customer::forUser()` reads and creates that class. So
+does `YourCustomer::forUser()`. Its docblock answers `static`; the native
+return type stays `self`, so an override of `findByUser()` keeps `?self` (or
+`?Customer`).
+
 Either way the row is not what an invoice reads. The order takes its own copy
 of the name, the email, the VAT number and both addresses at placement.
 

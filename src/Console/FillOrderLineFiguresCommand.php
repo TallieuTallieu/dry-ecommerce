@@ -14,6 +14,7 @@ use Oak\Contracts\Container\ContainerInterface;
 use Tnt\Ecommerce\Contracts\BuyableInterface;
 use Tnt\Ecommerce\Contracts\CouponInterface;
 use Tnt\Ecommerce\Discount\Reach;
+use Tnt\Ecommerce\Model\Models;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\OrderItem;
 use Tnt\Ecommerce\Order\OrderState;
@@ -284,7 +285,7 @@ class FillOrderLineFiguresCommand extends Command
     protected function order(int $id): ?Order
     {
         try {
-            return Order::load($id);
+            return Models::order()::load($id);
         } catch (FetchException) {
             return null;
         }
@@ -301,7 +302,10 @@ class FillOrderLineFiguresCommand extends Command
         $lines = [];
 
         foreach (
-            OrderItem::all('WHERE `order` = ? ORDER BY `id`', (int) $order->id)
+            Models::orderItem()::all(
+                'WHERE `order` = ? ORDER BY `id`',
+                (int) $order->id
+            )
             as $line
         ) {
             if ($line instanceof OrderItem) {

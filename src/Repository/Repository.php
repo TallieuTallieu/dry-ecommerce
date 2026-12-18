@@ -4,6 +4,7 @@ namespace Tnt\Ecommerce\Repository;
 
 use dry\db\FetchException;
 use dry\orm\Model;
+use Tnt\Ecommerce\Model\Models;
 use Tnt\Dbi\BaseRepository;
 use Tnt\Dbi\Contracts\CriteriaCollectionInterface;
 use Tnt\Dbi\CriteriaCollection;
@@ -12,7 +13,9 @@ use Tnt\Dbi\Criteria\In;
 
 /**
  * Base class for this package's repositories. Defaults the criteria
- * collection so `new CartRepository()` works without the container.
+ * collection so `new CartRepository()` works without the container, and
+ * reads a package model as the class `ecommerce.models` names in its place.
+ * A project repository's own model is left as it is.
  *
  * @template TModel of Model
  */
@@ -23,6 +26,10 @@ abstract class Repository extends BaseRepository
      */
     public function __construct(?CriteriaCollectionInterface $criteria = null)
     {
+        if (class_exists($this->model)) {
+            $this->model = Models::resolve($this->model);
+        }
+
         parent::__construct($criteria ?? new CriteriaCollection());
     }
 

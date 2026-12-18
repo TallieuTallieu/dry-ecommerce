@@ -160,7 +160,8 @@ $lock->run($order, function (Order $order) use ($ledger): void {
   committed, not a snapshot from before the wait.
 - **A fresh copy.** `$fn` gets the order read under the lock, not the one you
   passed in, and of its class: a project's subclass of `Order` stays one;
-  change that copy. An id works too, read as `Order`. No such row throws
+  change that copy. An id works too, read as the
+  [configured order class](#a-projects-own-models). No such row throws
   `Tnt\Ecommerce\UnknownOrder`.
 - **All or nothing.** Anything `$fn` throws rolls the transaction back and is
   rethrown. What `$fn` returns, `run()` returns.
@@ -176,8 +177,9 @@ $lock->run($order, function (Order $order) use ($ledger): void {
 - **Never inside your own transaction.** MySQL refuses to change the
   isolation level inside one, so `run()` throws before it starts a
   transaction (else dry's `START TRANSACTION` would commit yours). There, lock the row yourself with
-  `OrderRepository::create()->lock($id)`, or `lock($id, YourOrder::class)`
-  for a subclass: it sends `SELECT … FOR UPDATE` and
+  `OrderRepository::create()->lock($id)` — read as the configured order
+  class — or `lock($id, YourOrder::class)` for another subclass: it sends
+  `SELECT … FOR UPDATE` and
   starts nothing, so the lock lasts until your transaction ends — outside a
   transaction it ends with the statement. It answers `null` when there is no
   row.
@@ -1002,6 +1004,67 @@ $now->paidRevenue; // cents per bucket of the period, for a chart
   `PaymentPosition::sqlTest([PaymentPosition::Paid])` is one. It only
   narrows: canceled orders cannot be counted back in.
 
+## A project's own models
+
+A project that adds columns to `ecommerce_order`, `ecommerce_order_item`,
+`ecommerce_customer` or `ecommerce_address` extends the package's model.
+Name the subclass in `config/ecommerce.php` and the package uses it:
+
+```php
+'models' => [
+    'order' => \app\model\Order::class,
+    'order_item' => \app\model\OrderItem::class,
+    'customer' => \app\model\Customer::class,
+    'address' => \app\model\Address::class,
+],
+```
+
+Each key is optional. With a class set, every order, line, customer or
+address the package builds or loads is that class: the cart's new order,
+`Order::newDraft()`, `Customer::forUser()`, the repositories, the order a
+webhook finds, the order `OrderLock` reads by id, the order an event
+carries, and every relation (`$payment->order`, `$order->customer`,
+`$order->items`, `$line->parent`, `$customer->addresses`).
+
+The class has to extend the package's model, be buildable, and keep its
+`TABLE`, `CONNECTION` and `DATABASE`. Anything else throws
+`Tnt\Ecommerce\UnsupportedModel` when the provider registers, before
+anything changed.
+
+**Relations.** dry reads a model's relations off its static
+`$special_fields`. The provider rewrites the package's arrays to name your
+classes. A subclass that declares its own `$special_fields` gets the
+package's relations merged in: its own keys win, a package class it names is
+swapped for yours, and a relation a later release adds arrives without you
+copying it.
+
+```php
+class Order extends \Tnt\Ecommerce\Model\Order
+{
+    public static $special_fields = [
+        'is_test' => \dry\orm\special\Boolean::class,
+    ];
+}
+// After register(): is_test, customer => \app\model\Customer, discount.
+```
+
+**Types.** The repositories are templated. A project's repository types its
+results with `@extends OrderRepository<\app\model\Order>`; without the tag
+they type as the package's model, as before. A repository that sets its own
+`$model` keeps it.
+
+**Where it stops.**
+
+- The map is applied in `register()`. A model used before the provider
+  registers sees only its own `$special_fields`.
+- A subclass the map does not name is not merged: it keeps exactly the
+  array it declares.
+- `new Order()` and `Order::load()` in your own code still mean the
+  package's class. Call your class, or `Models::order()`.
+
+`Tnt\Ecommerce\Model\Models` answers what is configured: `order()`,
+`orderItem()`, `customer()`, `address()`.
+
 ## Events
 
 The order events, when each goes out and what a listener's throw does:
@@ -1017,7 +1080,8 @@ wrote.
 ## Testing checkout without a database
 
 Two protected seams exist for exactly this: `Cart::newOrder()` and
-`Order::newOrderItem()` — plus, for the payment half,
+`Order::newOrderItem()`, which build the
+[configured classes](#a-projects-own-models) — plus, for the payment half,
 `Order::fetchPaymentEntries()` and `PaymentLedger::write()`, which the
 package's `tests/Support/InMemoryPaymentLedger` keeps in memory. Override each with a subclass whose `save()` keeps to
 memory and the whole of `checkout()` — the money freezing, the customer copy,

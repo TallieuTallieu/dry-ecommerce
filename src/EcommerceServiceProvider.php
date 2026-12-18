@@ -37,6 +37,7 @@ use Tnt\Ecommerce\Contracts\ShopInterface;
 use Tnt\Ecommerce\Contracts\UserResolverInterface;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Fulfillment\CartAttributeStorage;
+use Tnt\Ecommerce\Model\Models;
 use Tnt\Ecommerce\Order\OrderLock;
 use Tnt\Ecommerce\Order\OrderLog;
 use Tnt\Ecommerce\Order\RandomOrderReference;
@@ -181,6 +182,13 @@ class EcommerceServiceProvider extends ServiceProvider
         // order number's year, a coupon's last day) is counted in it.
         $app->singleton(ClockInterface::class, SystemClock::class);
         Clock::setTimezone(self::configuredTimezone($config));
+
+        // The classes built and loaded as an order, an order line, a
+        // customer and an address: a project's subclasses, or the package's
+        // own. Unlike the settings below, a bad value throws here: a
+        // half-applied map would load the wrong class without a word. See
+        // docs/orders.md#a-projects-own-models.
+        Models::use($config->get('ecommerce.models'));
 
         // Singletons: a second instance of either would be a diverging copy
         // of per-request state. The attributes live on the cart row through

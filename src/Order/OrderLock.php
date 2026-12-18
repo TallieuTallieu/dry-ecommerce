@@ -7,6 +7,7 @@ namespace Tnt\Ecommerce\Order;
 use dry\db\Connection;
 use Throwable;
 use Tnt\Ecommerce\Events\OrderEvents;
+use Tnt\Ecommerce\Model\Models;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Repository\OrderRepository;
 use Tnt\Ecommerce\UnknownOrder;
@@ -116,7 +117,8 @@ class OrderLock
                 throw UnknownOrder::id($id);
         }
 
-        return $this->lock($order) ?? throw UnknownOrder::id($order);
+        return $this->lock($order, Models::order()) ??
+            throw UnknownOrder::id($order);
     }
 
     /**
@@ -124,12 +126,13 @@ class OrderLock
      * {@see \Tnt\Ecommerce\Payment\PaymentLedger::writeBalance()}.
      *
      * @param int $id
-     * @param class-string<Order> $class What to read the row as.
+     * @param class-string<Order> $class What to read the row as; the
+     *        package's class reads as the one `ecommerce.models` names.
      * @return Order|null
      */
     protected function lock(int $id, string $class = Order::class): ?Order
     {
-        return OrderRepository::create()->lock($id, $class);
+        return OrderRepository::create()->lock($id, Models::resolve($class));
     }
 
     /**

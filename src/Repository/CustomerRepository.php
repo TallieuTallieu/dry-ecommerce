@@ -7,14 +7,15 @@ use Tnt\Dbi\Criteria\OrderBy;
 use Tnt\Ecommerce\Model\Customer;
 
 /**
- * Reads `ecommerce_customer`.
+ * Reads `ecommerce_customer`, as the class `ecommerce.models` names.
  *
  * {@see byEmail()} exists so an admin can find the orders placed from an
  * address. It is deliberately not used by checkout: an email address is not an
  * identity claim, and matching on one would let anyone check out as someone
  * else.
  *
- * @extends Repository<Customer>
+ * @template TModel of Customer = Customer
+ * @extends Repository<TModel>
  */
 class CustomerRepository extends Repository
 {

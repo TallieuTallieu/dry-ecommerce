@@ -9,10 +9,11 @@ use Tnt\Ecommerce\Model\Address;
 use Tnt\Ecommerce\Model\Customer;
 
 /**
- * Reads `ecommerce_address` — for queries across customers; one customer's
+ * Reads `ecommerce_address`, as the class `ecommerce.models` names — for queries across customers; one customer's
  * book is {@see \Tnt\Ecommerce\Model\Customer::getAddresses()}.
  *
- * @extends Repository<Address>
+ * @template TModel of Address = Address
+ * @extends Repository<TModel>
  */
 class AddressRepository extends Repository
 {

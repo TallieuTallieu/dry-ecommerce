@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tnt\Ecommerce\Admin;
 
+use Tnt\Ecommerce\Model\Models;
 use Tnt\Ecommerce\Model\Order;
 use Tnt\Ecommerce\Model\PaymentEntry;
 use Tnt\Ecommerce\Payment\EntryKind;
@@ -84,7 +85,7 @@ final class LedgerPayment extends PaymentEntry
 
         if ($orders !== []) {
             foreach (
-                Order::query(
+                Models::order()::query(
                     'SELECT * FROM `' .
                         Order::TABLE .
                         '` WHERE `id` IN (' .
@@ -232,7 +233,9 @@ final class LedgerPayment extends PaymentEntry
 
         $id = $this->orderId();
 
-        return $id === null ? null : (self::$orders[$id] ??= Order::load($id));
+        return $id === null
+            ? null
+            : (self::$orders[$id] ??= Models::order()::load($id));
     }
 
     /**
