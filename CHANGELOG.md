@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org). New entries are generated from
 commit messages by [dry-ci](https://github.com/TallieuTallieu/dry-ci); past
 entries may be edited by hand.
 
+## 3.43.0 - 2026-12-22
+
+### Features
+
+- **order:** OrderLock starts its transaction through dry 6's start_transaction
+
 ## 3.42.1 - 2026-12-18
 
 ### Fixes
