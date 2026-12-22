@@ -6,9 +6,12 @@ declare(strict_types=1);
  * Locking an order: the statement OrderRepository::lock() sends, and the
  * transaction OrderLock::run() wraps around a change, read off subclasses
  * one step short of the connection. Whether MySQL then makes a second
- * request wait needs a live database this suite does not have.
+ * request wait needs a live database this suite does not have. The
+ * transaction starts in one call on dry 6 and in two before; RecordingOrderLock
+ * plays dry 4/5 unless told otherwise.
  */
 
+use Composer\InstalledVersions;
 use Oak\Config\Repository;
 use Oak\Contracts\Config\RepositoryInterface;
 use Tests\Support\CapturingOrderRepository;
@@ -32,6 +35,19 @@ function lockWithOrder(): RecordingOrderLock
 
     $lock = new RecordingOrderLock();
     $lock->orders[12] = $order;
+
+    return $lock;
+}
+
+/**
+ * As {@see lockWithOrder()}, on dry 6's connection.
+ *
+ * @return RecordingOrderLock
+ */
+function dry6LockWithOrder(): RecordingOrderLock
+{
+    $lock = lockWithOrder();
+    $lock->dry6 = true;
 
     return $lock;
 }
@@ -72,7 +88,7 @@ it('answers null when there is no row to lock', function (): void {
 });
 
 it(
-    'runs the change at read committed in a transaction, and commits',
+    'runs the change at read committed in a transaction, and commits, before dry 6',
     function (): void {
         $lock = lockWithOrder();
 
@@ -194,6 +210,75 @@ it('opens a new transaction after a run has ended', function (): void {
     $lock->run(12, static fn(): null => null);
 
     expect($lock->calls)->toBe(['isolate', 'begin', 'lock 12', 'commit']);
+});
+
+it(
+    'starts the transaction at read committed in one call on dry 6',
+    function (): void {
+        $lock = dry6LockWithOrder();
+
+        $lock->run(12, function (Order $order) use ($lock): void {
+            $lock->note('change ' . $order->id);
+        });
+
+        expect($lock->calls)->toBe([
+            'start READ COMMITTED',
+            'lock 12',
+            'change 12',
+            'commit',
+        ]);
+    }
+);
+
+it('starts and commits once when nested on dry 6', function (): void {
+    $lock = dry6LockWithOrder();
+
+    $lock->run(
+        12,
+        fn() => $lock->run(12, function () use ($lock): void {
+            $lock->note('inner change');
+        })
+    );
+
+    expect($lock->calls)->toBe([
+        'start READ COMMITTED',
+        'lock 12',
+        'lock 12',
+        'inner change',
+        'commit',
+    ]);
+});
+
+it('rolls back once when nested on dry 6', function (): void {
+    $lock = dry6LockWithOrder();
+
+    expect(
+        fn() => $lock->run(
+            12,
+            fn() => $lock->run(12, static function (): never {
+                throw new RuntimeException('inner refused');
+            })
+        )
+    )->toThrow(RuntimeException::class, 'inner refused');
+
+    expect($lock->calls)->toBe([
+        'start READ COMMITTED',
+        'lock 12',
+        'lock 12',
+        'rollback',
+    ]);
+});
+
+it('tells dry 6 by its start_transaction() taking a level', function (): void {
+    $lock = new class extends OrderLock {
+        public function dry6(): bool
+        {
+            return $this->startsIsolated();
+        }
+    };
+    $installed = (string) InstalledVersions::getVersion('tallieutallieu/dry');
+
+    expect($lock->dry6())->toBe(version_compare($installed, '6', '>='));
 });
 
 it('is bound as one shared instance', function (): void {

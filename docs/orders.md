@@ -153,8 +153,9 @@ $lock->run($order, function (Order $order) use ($ledger): void {
 
 `OrderLock::run(Order|int $order, callable $fn): mixed`:
 
-- **Its own transaction.** It sets the isolation level to read committed,
-  starts a transaction, locks the row with
+- **Its own transaction.** It starts a transaction at read committed —
+  on dry 6 with `start_transaction('READ COMMITTED')`, before dry 6 with
+  `SET TRANSACTION ISOLATION LEVEL` and a start — locks the row with
   `OrderRepository::lock()`, calls `$fn` with the order and commits. Read
   committed so every read inside `$fn` sees what the request it waited for
   committed, not a snapshot from before the wait.
@@ -174,9 +175,18 @@ $lock->run($order, function (Order $order) use ($ledger): void {
   the events. Take it from
   the container: it is a singleton, and a second instance would not know it
   is nested.
-- **Never inside your own transaction.** MySQL refuses to change the
-  isolation level inside one, so `run()` throws before it starts a
-  transaction (else dry's `START TRANSACTION` would commit yours). There, lock the row yourself with
+- **Inside your own transaction, on dry 6.** dry 6 nests transactions, so
+  `run()` becomes a savepoint in yours: its commit only releases the
+  savepoint, its rollback undoes only its part, and the row stays locked
+  until your transaction ends. The level is your transaction's, not read
+  committed: at dry's default, repeatable read, a plain read in `$fn` sees
+  your snapshot (the locked order itself is read fresh). Start yours with
+  `start_transaction('READ COMMITTED')` to keep the guarantee above. The
+  events go out once `run()` is done, before your commit.
+- **Never inside your own transaction, before dry 6.** MySQL refuses to
+  change the isolation level inside one, so `run()` throws before it starts
+  a transaction (else dry's `START TRANSACTION` would commit yours). There,
+  lock the row yourself with
   `OrderRepository::create()->lock($id)` — read as the configured order
   class — or `lock($id, YourOrder::class)` for another subclass: it sends
   `SELECT … FOR UPDATE` and

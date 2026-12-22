@@ -42,7 +42,8 @@ class OrderRepository extends Repository
      * transaction's snapshot, so it sees what the lock waited for. Ignores
      * this repository's other filters. Most callers want
      * {@see \Tnt\Ecommerce\Order\OrderLock::run()}, which opens the
-     * transaction; inside a transaction of your own, call this. See
+     * transaction; inside a transaction of your own before dry 6, call
+     * this. See
      * docs/orders.md#locking-an-order.
      *
      * @param int $id

@@ -384,6 +384,8 @@ it('drops the events of a lock whose rollback throws', function (): void {
             return new InMemoryOrder();
         }
 
+        protected function beginIsolated(): void {}
+
         protected function isolate(): void {}
 
         protected function begin(): void {}

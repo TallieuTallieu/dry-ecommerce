@@ -90,7 +90,9 @@ out, then that throwable leaves the call.
 commit.** The outermost `run()` keeps every order event dispatched inside
 it, and sends them in the order they were dispatched once it has committed
 and let go of the lock. A rollback drops them: nothing they announce was
-written. A nested `run()` waits for the outermost.
+written. A nested `run()` waits for the outermost. On dry 6 a `run()` inside
+a transaction of your own commits only its savepoint, so its events go out
+before your commit, and the lock is still held.
 
 The [payment webhook](payment.md#what-the-project-wires) applies its report
 inside the lock, so its events go out after its commit.
