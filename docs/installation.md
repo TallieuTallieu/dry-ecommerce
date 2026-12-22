@@ -9,7 +9,7 @@ the order below is the order things actually have to happen in.
 |              |                                                                                        |
 | ------------ | -------------------------------------------------------------------------------------- |
 | PHP          | `^8.4`                                                                                 |
-| dry          | `^4.0`                                                                                 |
+| dry          | `^4.17.0 \|\| ^5.1 \|\| ^6`                                                            |
 | oak          | `^4.2`                                                                                 |
 | dry-dbi      | `^3.0`                                                                                 |
 | dry-accounts | `^3 \|\| ^4 \|\| ^5` — **optional**: `suggest`, `conflict` below 3, `require-dev` here |

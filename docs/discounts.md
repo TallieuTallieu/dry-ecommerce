@@ -416,10 +416,12 @@ between steps 1 and 3.
 
 **The package starts a transaction only in
 [`OrderLock::run()`](orders.md#locking-an-order).** A project runs `place()`
-and a €0 payment inside its own, and dry's `Connection::start_transaction()`
-is a bare `START TRANSACTION`, which would commit the project's. `run()`
-throws inside a transaction (MySQL won't change the isolation level there), so
-never call it inside your own; lock with `OrderRepository::lock()` there. Each step here is one statement that is safe on its own.
+and a €0 payment inside its own, and before dry 6
+`Connection::start_transaction()` is a bare `START TRANSACTION`, which would
+commit the project's. Before dry 6 `run()` throws inside a transaction (MySQL
+won't change the isolation level there), so never call it inside your own;
+lock with `OrderRepository::lock()` there. On dry 6 it runs inside yours as a
+savepoint. Each step here is one statement that is safe on its own.
 
 ## Vouchers
 

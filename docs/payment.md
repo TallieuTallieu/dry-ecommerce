@@ -688,8 +688,8 @@ the money back.
 own transaction, as you do for [placing with a coupon](discounts.md#the-quote-is-honoured):
 a crash between the two then leaves neither, where on their own it could
 leave the voucher's balance lowered with no entry to say where it went. The
-package cannot open one: dry's `start_transaction()` would commit yours,
-and `OrderLock::run()` throws inside one. Your transaction holds the
+package opens none: before dry 6, dry's `start_transaction()` would commit
+yours, and `OrderLock::run()` throws inside one. Your transaction holds the
 voucher's row until it commits, so a second order paying with the same
 voucher waits for the first. The `coupon` column, indexed with `id`, lets a
 shop check a voucher against its entries: its `value`, less its takes, plus
@@ -1167,8 +1167,10 @@ registers one webhook route and points it at the handler:
 
 Take the handler from the container, as above: that is how it gets the
 container's `OrderLock`. One built by hand without it applies the report
-unlocked. Call `handle()` outside a transaction of your own: the lock
-[refuses to start inside one](orders.md#locking-an-order), and throws. A
+unlocked. Before dry 6, call `handle()` outside a transaction of your own:
+the lock [refuses to start inside one](orders.md#locking-an-order), and
+throws. On dry 6 it runs inside yours, and the row stays locked until you
+commit. A
 subclass that overrides the constructor passes the lock on to the parent's,
 or its webhook runs unlocked too.
 

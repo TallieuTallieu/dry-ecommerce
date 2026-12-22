@@ -5,7 +5,7 @@
   "license": "proprietary",
   "require": {
     "php": "^8.4",
-    "tallieutallieu/dry": "^4.17.0 || ^5.1",
+    "tallieutallieu/dry": "^4.17.0 || ^5.1 || ^6",
     "tallieutallieu/dry-dbi": "^3.13",
     "tallieutallieu/oak": "^4.2",
     "psr/clock": "^1.0"

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tnt\Ecommerce\Order;
 
 use dry\db\Connection;
+use ReflectionMethod;
 use Throwable;
 use Tnt\Ecommerce\Events\OrderEvents;
 use Tnt\Ecommerce\Model\Models;
@@ -14,8 +15,9 @@ use Tnt\Ecommerce\UnknownOrder;
 
 /**
  * Runs a change on an order with its row locked, in a transaction of its
- * own: two requests changing the same order — a staff edit and the payment
- * webhook, say — take turns instead of overwriting each other. The order
+ * own (on dry 6, inside the caller's when one is open): two requests
+ * changing the same order — a staff edit and the payment webhook, say —
+ * take turns instead of overwriting each other. The order
  * events dispatched inside wait for the commit. A container singleton, since
  * the nesting count must be shared. See docs/orders.md#locking-an-order.
  */
@@ -51,10 +53,13 @@ class OrderLock
      * listener's throwable then leaves run() with the change committed.
      * Nested inside another run(), it locks and calls $fn within the outer
      * transaction, which commits or rolls back for both, and sends the
-     * events. Never call it inside a transaction of your own:
-     * MySQL refuses to change the isolation level there, so it throws before
-     * starting one (else dry's START TRANSACTION would commit yours). Call
-     * {@see OrderRepository::lock()} there instead.
+     * events. Inside a transaction of your own, on dry 6, its transaction
+     * is a savepoint in yours: the level is your transaction's, the row stays
+     * locked until you commit, and the events go out before your commit.
+     * Before dry 6, never call it there: MySQL refuses to change the
+     * isolation level, so it throws before starting one (else dry's START
+     * TRANSACTION would commit yours). Call {@see OrderRepository::lock()}
+     * there instead.
      *
      * @template T
      * @param Order|int $order The order or its id; a fresh copy is read, of
@@ -69,8 +74,7 @@ class OrderLock
         $outermost = $this->depth === 0;
 
         if ($outermost) {
-            $this->isolate();
-            $this->begin();
+            $this->start();
             $this->events?->open();
         }
 
@@ -100,6 +104,24 @@ class OrderLock
         }
 
         return $result;
+    }
+
+    /**
+     * Open the transaction at READ COMMITTED: in one call on dry 6, which
+     * nests it in an open transaction, else in two.
+     *
+     * @return void
+     */
+    private function start(): void
+    {
+        if ($this->startsIsolated()) {
+            $this->beginIsolated();
+
+            return;
+        }
+
+        $this->isolate();
+        $this->begin();
     }
 
     /**
@@ -136,8 +158,38 @@ class OrderLock
     }
 
     /**
-     * Set the next transaction's isolation level; MySQL refuses it inside
-     * one. A test seam, as {@see lock()}.
+     * Whether dry's start_transaction() takes the isolation level, as dry
+     * 6's does. A test seam, as {@see lock()}.
+     *
+     * @return bool
+     */
+    protected function startsIsolated(): bool
+    {
+        return (new ReflectionMethod(
+            Connection::class,
+            'start_transaction'
+        ))->getNumberOfParameters() > 0;
+    }
+
+    /**
+     * Start a transaction at READ COMMITTED with dry 6's start_transaction(),
+     * which only applies the level to the outermost one. Through
+     * reflection, since dry 4 and 5's takes no argument. A test seam, as
+     * {@see lock()}.
+     *
+     * @return void
+     */
+    protected function beginIsolated(): void
+    {
+        (new ReflectionMethod(Connection::class, 'start_transaction'))->invoke(
+            Connection::get(),
+            'READ COMMITTED'
+        );
+    }
+
+    /**
+     * Set the next transaction's isolation level, before dry 6; MySQL
+     * refuses it inside one. A test seam, as {@see lock()}.
      *
      * @return void
      */
@@ -149,7 +201,7 @@ class OrderLock
     }
 
     /**
-     * A test seam, as {@see lock()}.
+     * Start a transaction, before dry 6. A test seam, as {@see lock()}.
      *
      * @return void
      */

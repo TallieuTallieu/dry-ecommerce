@@ -34,6 +34,14 @@ final class RecordingOrderLock extends OrderLock
     public array $classes = [];
 
     /**
+     * Whether the "connection" is dry 6's, whose start_transaction() takes
+     * the isolation level.
+     *
+     * @var bool
+     */
+    public bool $dry6 = false;
+
+    /**
      * Record a step taken inside the callback, among the statements.
      *
      * @param string $step
@@ -50,6 +58,16 @@ final class RecordingOrderLock extends OrderLock
         $this->classes[] = $class;
 
         return $this->orders[$id] ?? null;
+    }
+
+    protected function startsIsolated(): bool
+    {
+        return $this->dry6;
+    }
+
+    protected function beginIsolated(): void
+    {
+        $this->calls[] = 'start READ COMMITTED';
     }
 
     protected function isolate(): void

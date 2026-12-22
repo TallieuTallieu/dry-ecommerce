@@ -442,7 +442,8 @@ class Coupon extends Model implements
      * what the order took off. Claim (one row per order, so a second Paid
      * does nothing), take (one statement — the balance never below 0, the
      * use counted), settle (what the coupon could not cover). Never in a
-     * transaction of its own: the project's may be open. See
+     * transaction of its own: the project's may be open, and before dry 6
+     * a start would commit it. See
      * docs/discounts.md#redemption.
      *
      * @param Order $order
